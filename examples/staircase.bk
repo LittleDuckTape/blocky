@@ -1,0 +1,16 @@
+// staircase.bk: builds a 10-step staircase starting at (0, 64, 0).
+
+var height = 10
+
+on load {
+    var step = 0
+    while step < height {
+        var col = 0
+        while col <= step {
+            setblock(step, 64 + col, 0, "minecraft:stone_bricks")
+            col = col + 1
+        }
+        step = step + 1
+    }
+    say("built a staircase of ", height, " steps")
+}

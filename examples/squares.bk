@@ -1,0 +1,21 @@
+// squares.bk: prints the squares of 1..10, then draws a parabola of gold blocks.
+// The setblock coordinates are computed at runtime, which the code generator
+// handles with function macros (Minecraft 1.20.2+).
+
+fn square(n) {
+    return n * n
+}
+
+on load {
+    var i = 1
+    while i <= 10 {
+        say("square of ", i, " is ", square(i))
+        i = i + 1
+    }
+
+    var x = 0
+    while x <= 20 {
+        setblock(x, 64, square(x) / 10, "gold_block")
+        x = x + 1
+    }
+}
