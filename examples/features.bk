@@ -1,0 +1,44 @@
+// features.bk: functions calling functions, bools, if/else, built-ins, on tick.
+// Builds towers of different heights on even columns and summons pigs on odd ones.
+
+var ticks = 0
+var debug = false
+
+fn clamp(v, lo, hi) {
+    if v < lo {
+        return lo
+    } else if v > hi {
+        return hi
+    }
+    return v
+}
+
+fn is_even(n) {
+    return n % 2 == 0
+}
+
+fn tower(x, z, h) {
+    var y = 0
+    while y < clamp(h, 1, 20) {
+        setblock(x, 64 + y, z, "oak_planks")
+        y = y + 1
+    }
+}
+
+on load {
+    var i = 0
+    while i < 5 {
+        if is_even(i) {
+            tower(i * 2, 0, i + 3)
+        } else {
+            summon("pig", i * 2, 65, 3)
+        }
+        i = i + 1
+    }
+    give("diamond", 3)
+    say("towers built, debug = ", debug)
+}
+
+on tick {
+    ticks = ticks + 1
+}

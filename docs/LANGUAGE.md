@@ -9,7 +9,7 @@ section number.
 | 2 Lexical structure | token regular expressions, DFA | `blocky/lexer.py` |
 | 3 Grammar | context-free grammar (EBNF) | `blocky/parser.py`, `blocky/ll1_check.py` |
 | 4 Parsing strategy | why recursive descent / LL(1) | `blocky/parser.py` |
-| 5 Static semantics | scopes, types, built-ins, no recursion | `blocky/semantic.py` (step 3) |
+| 5 Static semantics | scopes, types, built-ins, no recursion | `blocky/semantic.py` |
 | 6 Runtime model | how values live inside Minecraft | IR + code generator (steps 4-5) |
 
 ## 1. Scope decisions (after the milestone review)
@@ -237,37 +237,92 @@ one precedence level (a fixed depth of 8 methods, `expr` to `primary`). Parsing 
 of tokens. Recursion depth grows with nesting depth of blocks and
 parentheses, not with program length.
 
-## 5. Static semantics (implemented in step 3)
+## 5. Static semantics
 
-* **Scopes.** Global `var`s are visible everywhere. A `var` inside a block is
-  visible from its declaration to the end of that block. Redeclaring a name
-  in the same scope is an error. Function parameters are locals of the
-  function.
-* **Types.** `int`, `bool`, `string`. Arithmetic needs `int`; `and`, `or`,
-  `not`, and `if`/`while` conditions need `bool`; comparisons take two `int`s
-  (or two `bool`s for `==`/`!=`) and give `bool`. Strings are only allowed as
-  arguments to built-ins that accept them (they cannot be stored in
-  variables: a scoreboard cannot hold text).
-* **Functions.** Called with exactly as many arguments as parameters. All
-  `return`s in a function either have a value or all lack one. Using the
-  result of a function that returns nothing is an error.
-* **No recursion.** The call graph must be acyclic (checked with a
-  depth-first search; a cycle is reported with its path, e.g.
-  `a -> b -> a`).
-* **Built-ins.**
+Minecraft never reports a wrong command at runtime; it just does the wrong
+thing. So every mistake that can be found before running has to be found
+here. `python -m blocky check FILE.bk` runs this phase and prints the
+function signatures and variable slots it worked out.
+
+### 5.1 Algorithm
+
+1. **Collect functions.** Duplicate names, names that clash with a built-in,
+   and repeated parameter names are errors.
+2. **Call graph and recursion check.** Each function is a node; each call to
+   another user function is an edge. A depth-first search marks nodes as
+   *visiting* while they are on the current path and *done* afterwards.
+   Reaching a *visiting* node again means a cycle, which is reported with
+   its path, e.g. `a -> b -> c -> a`. Cost: O(V + E).
+3. **Callee-first order.** The same DFS appends each function after all the
+   functions it calls (post-order), giving a topological order of the call
+   graph. Functions are checked in this order, so a function's return type
+   is always known before any call to it is checked. This only works
+   *because* recursion is banned: with a cycle there would be no such order.
+4. **Check bodies** in the order: global variables, functions (callee
+   first), events. Each expression node is annotated with its `type`, and
+   each variable reference with its scoreboard `slot` (section 6).
+
+**Symbol table.** A stack of dictionaries, one per open block, mapping a name
+to its type, slot and declaration line. Entering a block pushes a dictionary
+and leaving it pops one. Lookup searches from the innermost block outwards:
+O(nesting depth), so the whole phase is O(n) in program size.
+
+### 5.2 Rules
+
+**Scopes**
+* Global `var`s are visible everywhere. A `var` inside a block is visible
+  from its declaration to the end of that block.
+* No shadowing: a name cannot be declared while another variable with that
+  name is still visible (including globals). The same name may be reused in
+  separate blocks, e.g. two sibling `if` bodies.
+* A global's initial value may only use constants and earlier globals, not
+  function calls (functions are set up after globals).
+
+**Types:** `int`, `bool`, `string` (plus `void` for "no value")
+* `+ - * / %` and unary `-` need `int` and give `int`. Dividing by the
+  literal `0` is an error.
+* `< <= > >=` need two `int`s; `== !=` need two values of the same type
+  (`int` or `bool`). All comparisons give `bool`.
+* `and or not` need `bool`. `if` and `while` conditions must be `bool`.
+* Strings cannot be stored in variables, returned, compared or used in
+  arithmetic (a scoreboard only holds numbers). They may only be passed to
+  built-ins.
+
+**Functions**
+* All parameters are `int`.
+* The return type is inferred from the `return` statements: all of them must
+  return `int`, all `bool`, or all nothing (`void`).
+* A function that returns a value must return on every path: its last
+  statement is a `return`, or an `if`/`else` whose both branches end in
+  one. (A `while` loop doesn't count; it might run zero times.)
+* Calls must pass exactly as many arguments as there are parameters, all
+  `int`. The result of a `void` function cannot be used as a value.
+* `return` is only allowed inside a function.
+* **No recursion**, direct or indirect (see 5.1).
+
+**Built-ins**
 
 | Built-in | Arguments | Minecraft command it becomes |
 |---|---|---|
-| `say(v, ...)` | any number of int, bool or string | `tellraw @a [...]` (numbers read from the scoreboard live) |
-| `setblock(x, y, z, block)` | int, int, int, string | `setblock x y z block` (macro if any coordinate is computed) |
-| `summon(entity, x, y, z)` | string, int, int, int | `summon entity x y z` |
-| `give(item, count)` | string, int | `give @a item count` |
+| `say(v, ...)` | one or more int, bool or string | `tellraw @a [...]` (numbers read from the scoreboard live) |
+| `setblock(x, y, z, block)` | int, int, int, block id | `setblock x y z block` (macro if any coordinate is computed) |
+| `summon(entity, x, y, z)` | entity id, int, int, int | `summon entity x y z` |
+| `give(item, count)` | item id, int | `give @a item count` |
+
+An id must be written as a string literal matching
+`([a-z0-9_.-]+:)?[a-z0-9_./-]+`, for example `"gold_block"` or
+`"minecraft:oak_planks"`. Uppercase letters and spaces are rejected,
+because Minecraft would reject them.
 
 ## 6. Runtime model (implemented in steps 4-5)
 
 * Every variable is a fake player on one scoreboard objective named
-  `blocky`. Global `x` is `$x`; local `n` of function `square` is
-  `$square.n`. Temporaries are `$t0`, `$t1`, ...
+  `blocky`. The semantic phase picks the name (the *slot*): global `x` is
+  `$x`, local `n` of function `square` is `$square.n`, and `i` declared in
+  `on load` is `$load.i`. `bool`s are stored as 0 or 1. Temporaries are
+  `$t0`, `$t1`, ...
+* Because recursion is banned, each function needs only one copy of its
+  parameters and locals, so fixed slots work and no call stack is needed.
 * Integer constants needed by `*=` `/=` `%=` live in fake players `#c5`,
   `#c10`, ... set once at load.
 * Each `if`, `else` and `while` body becomes its own `.mcfunction` file.
