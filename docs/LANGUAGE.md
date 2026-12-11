@@ -7,8 +7,8 @@ section number.
 | Section | Defines | Implemented in |
 |---|---|---|
 | 2 Lexical structure | token regular expressions, DFA | `blocky/lexer.py` |
-| 3 Grammar | context-free grammar (EBNF) | `blocky/parser.py` (step 2) |
-| 4 Parsing strategy | why recursive descent / LL(1) | `blocky/parser.py` (step 2) |
+| 3 Grammar | context-free grammar (EBNF) | `blocky/parser.py`, `blocky/ll1_check.py` |
+| 4 Parsing strategy | why recursive descent / LL(1) | `blocky/parser.py` |
 | 5 Static semantics | scopes, types, built-ins, no recursion | `blocky/semantic.py` (step 3) |
 | 6 Runtime model | how values live inside Minecraft | IR + code generator (steps 4-5) |
 
@@ -101,7 +101,7 @@ therefore **O(n)** in source length.
 
 ### 2.3 Automatic semicolon insertion
 
-Statements end with `;`, but users can write a line break instead. After
+Statements are separated by `;`, but users can write a line break instead. After
 scanning, a newline becomes a `;` token if the token before it is one of
 
     IDENT  INT  STRING  true  false  )  }  return
@@ -119,29 +119,29 @@ Consequences users need to know:
 ## 3. Grammar
 
 EBNF: `{ x }` means zero or more, `[ x ]` means optional, `|` is choice,
-quoted text is a token. `end` is a statement terminator: a `;`, or nothing if
-the next token is `}` (so `{ say("hi") }` works on one line).
+quoted text is a token. Statements are *separated* by `;` (usually a newline
+turned into `;` by 2.3), so the last statement before `}` needs no `;` and
+`{ say("hi") }` works on one line.
 
 ```ebnf
-program     = { top_item } EOF ;
-top_item    = var_decl | fn_decl | event_decl | ";" ;
+program     = top_list EOF ;
+top_list    = [ top_item [ ";" top_list ] ] ;
+top_item    = var_decl | fn_decl | event_decl ;
 
-var_decl    = "var" IDENT "=" expr end ;
-fn_decl     = "fn" IDENT "(" [ params ] ")" block ;
-params      = IDENT { "," IDENT } ;
+var_decl    = "var" IDENT "=" expr ;
+fn_decl     = "fn" IDENT "(" [ IDENT { "," IDENT } ] ")" block ;
 event_decl  = "on" ( "load" | "tick" ) block ;
 
-block       = "{" { stmt } "}" ;
+block       = "{" stmt_list "}" ;
+stmt_list   = [ stmt [ ";" stmt_list ] ] ;
 stmt        = var_decl
             | if_stmt
             | while_stmt
             | return_stmt
-            | IDENT ( "=" expr | "(" [ args ] ")" ) end     (* assignment or call *)
-            | ";" ;
+            | IDENT ( "=" expr | "(" [ args ] ")" ) ;     (* assignment or call *)
 if_stmt     = "if" expr block [ "else" ( if_stmt | block ) ] ;
 while_stmt  = "while" expr block ;
-return_stmt = "return" [ expr ] end ;
-end         = ";" | (* empty, when the next token is "}" *) ;
+return_stmt = "return" [ expr ] ;
 
 expr        = or_expr ;
 or_expr     = and_expr { "or" and_expr } ;
@@ -157,6 +157,10 @@ primary     = INT | STRING | "true" | "false"
             | "(" expr ")" ;
 args        = expr { "," expr } ;
 ```
+
+The same grammar written out in plain BNF (39 rules, every `{ }` and `[ ]`
+replaced by a helper rule with an empty alternative) is in
+`blocky/ll1_check.py`.
 
 ### 3.1 Operator precedence (lowest to highest)
 
@@ -189,23 +193,31 @@ becomes a loop; each `|` becomes a branch on the current token.
 2. *Left-factored.* Assignment and call statements both start with IDENT,
    so they share the prefix and branch on the second token (`=` or `(`).
    The same applies to `primary` (variable vs call).
-3. *Every choice has disjoint FIRST sets.*
+3. *Every choice can be made from the next token.* For each rule, the sets
+   of tokens that select each alternative do not overlap. For an
+   alternative that can be empty, its selecting set is the rule's FOLLOW
+   set.
 
-| Decision point | Alternatives and their FIRST sets |
+| Decision point | How the next token decides |
 |---|---|
-| `top_item` | `var` / `fn` / `on` / `;` |
-| `stmt` | `var` / `if` / `while` / `return` / IDENT / `;` |
-| after IDENT in `stmt` | `=` / `(` |
+| `top_item` | `var` / `fn` / `on` |
+| `top_list`, `stmt_list`: another item or stop? | FIRST(item) vs `EOF` / `}` |
+| after an item: `;` or stop? | `;` vs `EOF` / `}` |
+| `stmt` | `var` / `if` / `while` / `return` / IDENT |
+| after IDENT in `stmt` | `=` (assignment) / `(` (call) |
+| optional `else` | `else` vs FOLLOW(if_stmt) = { `;` `}` }: `else` is not in it, so there is no dangling-else problem |
 | `else` branch | `if` / `{` |
-| optional `else` | `else` vs FOLLOW(if_stmt) = { `;` `}` `var` `if` `while` `return` IDENT }: `else` is not in it |
 | `return [expr]` | FIRST(expr) = { INT STRING `true` `false` IDENT `(` `-` `not` } vs FOLLOW = { `;` `}` } |
+| `cmp_expr`: compare or not? | a comparison operator vs FOLLOW(cmp_expr), which has no comparison operator, so `a < b < c` is rejected |
 | `unary` | `-` / FIRST(primary) |
 | `primary` | INT / STRING / `true` / `false` / IDENT / `(` |
-| after IDENT in `primary` | `(` (call) vs anything else (variable): `(` never follows an expression otherwise |
+| after IDENT in `primary` | `(` (call) vs FOLLOW(primary), which never contains `(` |
 
-*(Step 2 adds a small script that computes FIRST and FOLLOW from the grammar
-and checks for conflicts automatically, so this table is verified, not just
-claimed.)*
+**Checked by a program, not by hand.** `python -m blocky.ll1_check` computes
+FIRST and FOLLOW for all 39 BNF rules by fixed-point iteration, prints them
+as a table, and checks every pair of alternatives. It reports
+*"39 rules, no conflicts: the grammar is LL(1)."* A unit test runs the same
+check, so any grammar change that breaks LL(1) fails the test suite.
 
 **Why not the alternatives.**
 
@@ -221,7 +233,7 @@ claimed.)*
 
 **Complexity.** LL(1) recursive descent never backtracks: each token is
 consumed once, and each function call either consumes a token or descends
-one precedence level (a fixed depth of 7). Parsing is **O(n)** in the number
+one precedence level (a fixed depth of 8 methods, `expr` to `primary`). Parsing is **O(n)** in the number
 of tokens. Recursion depth grows with nesting depth of blocks and
 parentheses, not with program length.
 
