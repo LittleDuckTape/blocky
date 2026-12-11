@@ -10,7 +10,8 @@ section number.
 | 3 Grammar | context-free grammar (EBNF) | `blocky/parser.py`, `blocky/ll1_check.py` |
 | 4 Parsing strategy | why recursive descent / LL(1) | `blocky/parser.py` |
 | 5 Static semantics | scopes, types, built-ins, no recursion | `blocky/semantic.py` |
-| 6 Runtime model | how values live inside Minecraft | IR + code generator (steps 4-5) |
+| 6 Intermediate code | three-address code in basic blocks | `blocky/ir.py`, `blocky/simulator.py` |
+| 7 Runtime model | how values live inside Minecraft | `blocky/codegen.py` (step 5) |
 
 ## 1. Scope decisions (after the milestone review)
 
@@ -260,7 +261,7 @@ function signatures and variable slots it worked out.
    *because* recursion is banned: with a cycle there would be no such order.
 4. **Check bodies** in the order: global variables, functions (callee
    first), events. Each expression node is annotated with its `type`, and
-   each variable reference with its scoreboard `slot` (section 6).
+   each variable reference with its scoreboard `slot` (section 7).
 
 **Symbol table.** A stack of dictionaries, one per open block, mapping a name
 to its type, slot and declaration line. Entering a block pushes a dictionary
@@ -314,20 +315,88 @@ An id must be written as a string literal matching
 `"minecraft:oak_planks"`. Uppercase letters and spaces are rejected,
 because Minecraft would reject them.
 
-## 6. Runtime model (implemented in steps 4-5)
+## 6. Intermediate code
+
+`python -m blocky ir FILE.bk` prints it; `python -m blocky run FILE.bk` runs
+it in the simulator.
+
+### 6.1 Three-address code
+
+Each instruction does **at most one operation**, because one Minecraft
+scoreboard command does exactly one operation. Operands are integer
+constants or variable names.
+
+| Instruction | Meaning |
+|---|---|
+| `d = a` | copy |
+| `d = a op b` | `op` is one of `+ - * / % == != < <= > >= and or`; comparisons give 1 or 0 |
+| `call f` | run function `f` (its parameters were copied in just before) |
+| `say ...`, `setblock x y z b`, `summon e x y z`, `give i n` | built-in commands |
+| `goto L` | continue at block `L` |
+| `branch c ? L1 : L2` | continue at `L1` if `c` is 1, else at `L2` |
+| `return` | go back to the caller |
+
+### 6.2 Basic blocks
+
+Instructions are grouped into basic blocks: straight-line code that always
+runs top to bottom and ends with exactly one `goto`, `branch` or `return`.
+Every function, every `on load` / `on tick` body, and the global variable
+setup (`init`) is a *unit* made of blocks; its first block is `entry`.
+Block labels are readable (`while_cond_1`, `if_else_3`) because each block
+later becomes one `.mcfunction` file.
+
+### 6.3 Translation scheme
+
+One walk over the checked tree, O(n) in program size.
+
+| Source | Intermediate code |
+|---|---|
+| `x = e` | code for `e`, then `x = result` |
+| `a op b` | code for `a`, code for `b`, then `#tN = a op b` |
+| `-a`, `not a` | `#tN = 0 - a`, `#tN = a == 0` |
+| `true`, `false` | `1`, `0` |
+| `if c { A } else { B }` | `branch c ? then : else`; `then: A; goto end`; `else: B; goto end`; `end:` |
+| `while c { A }` | `goto cond`; `cond: branch c ? body : end`; `body: A; goto cond`; `end:` |
+| `f(a, b)` | evaluate `a` and `b` first, then `f.a = a`, `f.b = b`, `call f`, `#tN = f.#ret` |
+| `return v` | `f.#ret = v`, `return` |
+
+Notes:
+
+* Temporaries `#t0`, `#t1`, ... are numbered across the **whole program**.
+  Every scoreboard value in Minecraft is global, so if two functions shared
+  a temporary, a call could overwrite a value its caller still needed.
+* All arguments are evaluated *before* any is copied into the parameter
+  slots, so `f(f(1, 2), 3)` cannot overwrite `f`'s parameters halfway.
+* `and` and `or` evaluate both sides (no short-circuit).
+* Compiler-made names contain `#`, which identifiers cannot contain, so they
+  never clash with user variables.
+* Code after a `return` is put in an `after_return_N` block that nothing
+  jumps to. The optimizer (step 6) removes such unreachable blocks.
+
+### 6.4 Simulator
+
+`blocky/simulator.py` runs the intermediate code with Minecraft's scoreboard
+rules: 32-bit wrap-around, `/` rounding down and `%` taking the sign of the
+right side (Java's `floorDiv`/`floorMod`), division by zero leaving the
+value unchanged, and unset variables reading as 0. It is used to test the
+IR, and later as the reference the optimizer and the in-game tests are
+compared against.
+
+## 7. Runtime model (implemented in step 5)
 
 * Every variable is a fake player on one scoreboard objective named
   `blocky`. The semantic phase picks the name (the *slot*): global `x` is
   `$x`, local `n` of function `square` is `$square.n`, and `i` declared in
   `on load` is `$load.i`. `bool`s are stored as 0 or 1. Temporaries are
-  `$t0`, `$t1`, ...
+  `#t0`, `#t1`, ... and a function's return value is `square.#ret`.
 * Because recursion is banned, each function needs only one copy of its
   parameters and locals, so fixed slots work and no call stack is needed.
 * Integer constants needed by `*=` `/=` `%=` live in fake players `#c5`,
   `#c10`, ... set once at load.
-* Each `if`, `else` and `while` body becomes its own `.mcfunction` file.
-  A `while` loop is a function that runs its body and then calls itself
-  while the condition still holds.
+* Each basic block becomes its own `.mcfunction` file. `goto L` becomes a
+  call to `L`'s function, and `branch` becomes an `execute if score ...`
+  that calls one of two functions. A `while` loop is therefore a function
+  that keeps calling itself while the condition holds.
 * A computed coordinate is copied into storage with
   `execute store result storage blocky:args x int 1 run scoreboard players get $x blocky`,
   and the command runs from a generated macro function containing a line
