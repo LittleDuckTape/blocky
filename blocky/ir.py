@@ -144,12 +144,24 @@ class Branch:               # if cond == 1 go to if_true, else go to if_false
 
 
 @dataclass
+class BranchCmp:            # made by the optimizer: go to if_true if (a op b), else if_false
+    op: str                 # == != < <= > >=
+    a: object
+    b: object
+    if_true: str
+    if_false: str
+
+    def __str__(self):
+        return f"branch {show(self.a)} {self.op} {show(self.b)} ? {self.if_true} : {self.if_false}"
+
+
+@dataclass
 class Ret:
     def __str__(self):
         return "return"
 
 
-ENDS_BLOCK = (Goto, Branch, Ret)
+ENDS_BLOCK = (Goto, Branch, BranchCmp, Ret)
 
 
 # ---------- blocks and units ----------

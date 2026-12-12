@@ -51,6 +51,9 @@ class TestValidPrograms(unittest.TestCase):
     def test_same_name_in_separate_blocks_is_ok(self):
         check_src(in_load("if true { var a = 1 }\nif true { var a = 2 }"))
 
+    def test_code_after_return_is_allowed(self):
+        check_src("fn f() {\n return 1\n say(2)\n}")
+
     def test_return_in_if_else(self):
         check_src("fn sign(x) {\n if x < 0 { return -1 } else { return 1 }\n}")
 

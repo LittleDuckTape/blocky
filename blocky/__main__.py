@@ -3,8 +3,10 @@
 #   python -m blocky parse  examples/squares.bk    (phase 2: show the syntax tree)
 #   python -m blocky check  examples/squares.bk    (phase 3: semantic check)
 #   python -m blocky ir     examples/squares.bk    (phase 4: show the intermediate code)
-#   python -m blocky run    examples/squares.bk    (run the intermediate code in the simulator)
-#   python -m blocky build  examples/squares.bk    (phase 5: write the datapack to build/squares/)
+#   python -m blocky opt    examples/squares.bk    (phase 6: show the optimized intermediate code)
+#   python -m blocky stats  examples/squares.bk    (before/after numbers for the optimizer)
+#   python -m blocky run    examples/squares.bk    (run the optimized code in the simulator)
+#   python -m blocky build  examples/squares.bk    (phase 5: write the optimized datapack to build/squares/)
 #   python -m blocky build  examples/squares.bk OUT_FOLDER
 
 import os
@@ -17,8 +19,10 @@ from .semantic import check, show_result
 from .ir import build_ir, show_ir
 from .simulator import Simulator, show_run
 from .codegen import generate, namespace_for
+from .optimizer import optimize
+from .stats import measure, show_stats
 
-COMMANDS = ["tokens", "parse", "check", "ir", "run", "build"]
+COMMANDS = ["tokens", "parse", "check", "ir", "opt", "stats", "run", "build"]
 
 
 def main():
@@ -54,12 +58,19 @@ def main():
         ir = build_ir(tree, result)
         if command == "ir":
             print(show_ir(ir))
+            return 0
+
+        optimized, rounds = optimize(ir)
+        if command == "opt":
+            print(show_ir(optimized))
+        elif command == "stats":
+            print(show_stats(measure(ir), measure(optimized), rounds))
         elif command == "run":
-            print(show_run(Simulator(ir).run()))
+            print(show_run(Simulator(optimized).run()))
         else:
             ns = namespace_for(filename)
             out_dir = sys.argv[3] if len(sys.argv) == 4 else os.path.join("build", ns)
-            pack = generate(ir, ns)
+            pack = generate(optimized, ns)
             pack.write(out_dir, f"Made with Blocky from {os.path.basename(filename)}")
             print(f"wrote {out_dir}")
             print(f"  {len(pack.files)} .mcfunction files, {pack.command_count()} commands")

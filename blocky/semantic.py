@@ -83,14 +83,14 @@ def find_calls(node, out):
 
 
 def always_returns(stmts):
-    """True if this list of statements returns on every path."""
-    if not stmts:
-        return False
-    last = stmts[-1]
-    if isinstance(last, Return):
-        return True
-    if isinstance(last, If) and last.else_body:
-        return always_returns(last.then_body) and always_returns(last.else_body)
+    """True if this list of statements returns on every path.
+    One statement that always returns is enough: anything after it can't run."""
+    for s in stmts:
+        if isinstance(s, Return):
+            return True
+        if isinstance(s, If) and s.else_body:
+            if always_returns(s.then_body) and always_returns(s.else_body):
+                return True
     return False   # a while loop might run 0 times, so it doesn't count
 
 

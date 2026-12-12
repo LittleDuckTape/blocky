@@ -31,8 +31,10 @@ python -m blocky tokens examples/squares.bk   # phase 1: print the token stream
 python -m blocky parse examples/squares.bk    # phase 2: print the syntax tree
 python -m blocky check examples/squares.bk    # phase 3: semantic check
 python -m blocky ir examples/squares.bk       # phase 4: print the intermediate code
-python -m blocky run examples/squares.bk      # run the intermediate code in the simulator
-python -m blocky build examples/squares.bk    # phase 5: write the datapack to build/squares/
+python -m blocky opt examples/squares.bk      # phase 6: print the optimized intermediate code
+python -m blocky stats examples/squares.bk    # before/after numbers for the optimizer
+python -m blocky run examples/squares.bk      # run the optimized code in the simulator
+python -m blocky build examples/squares.bk    # phase 5: write the (optimized) datapack to build/squares/
 python -m blocky.ll1_check                    # FIRST/FOLLOW table + LL(1) proof
 ```
 
@@ -62,5 +64,5 @@ python -m unittest discover tests
 | 3 | Semantic analysis (scopes, types, built-ins, no recursion) | `blocky/semantic.py` | done |
 | 4 | Intermediate code (three-address code, basic blocks) + simulator | `blocky/ir.py`, `blocky/simulator.py` | done |
 | 5 | Code generator (scoreboard commands, macros, datapack folder) | `blocky/codegen.py` | done |
-| 6 | Optimizer (constant folding, copy propagation, dead code) | `blocky/optimizer.py` | next |
-| 7 | Reference interpreter and in-game test harness | `tests/` (simulator and fake Minecraft started) | |
+| 6 | Optimizer (9 passes to a fixed point) + before/after stats | `blocky/optimizer.py`, `blocky/stats.py` | done |
+| 7 | Reference interpreter and in-game test harness | `tests/` (simulator and fake Minecraft started) | next |

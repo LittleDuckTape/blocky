@@ -13,7 +13,7 @@
 #     divide command fails and leaves d as it is
 #   - a variable that was never set reads as 0
 
-from .ir import Copy, Compute, CallFn, Say, SetBlock, Summon, Give, Goto, Branch, Ret
+from .ir import Copy, Compute, CallFn, Say, SetBlock, Summon, Give, Goto, Branch, BranchCmp, Ret
 
 MAX_STEPS = 1_000_000   # stop runaway loops (Minecraft would also stop eventually)
 
@@ -22,6 +22,24 @@ def wrap32(n):
     # keep a number inside the signed 32-bit range like Java does
     n &= 0xFFFFFFFF
     return n - 0x100000000 if n >= 0x80000000 else n
+
+
+def compute(op, a, b):
+    """Result of a op b with Minecraft's rules (also used by the optimizer to fold constants)."""
+    if op == "+":   return wrap32(a + b)
+    if op == "-":   return wrap32(a - b)
+    if op == "*":   return wrap32(a * b)
+    if op == "/":   return a if b == 0 else wrap32(a // b)    # divide by 0: d = a stays
+    if op == "%":   return a if b == 0 else a % b
+    if op == "==":  return int(a == b)
+    if op == "!=":  return int(a != b)
+    if op == "<":   return int(a < b)
+    if op == "<=":  return int(a <= b)
+    if op == ">":   return int(a > b)
+    if op == ">=":  return int(a >= b)
+    if op == "and": return int(a == 1 and b == 1)
+    if op == "or":  return int(a == 1 or b == 1)
+    raise ValueError(op)
 
 
 class Simulator:
@@ -33,27 +51,13 @@ class Simulator:
         self.world = {}         # (x, y, z) -> block id
         self.events = []        # summon / give, as text
         self.steps = 0          # how many instructions ran
+        self.executed = {}      # id(instruction) -> how many times it ran (used by stats)
 
     def get(self, operand):
         if isinstance(operand, int):
             return operand
         return self.scores.get(operand, 0)
 
-    def compute(self, op, a, b):
-        if op == "+":   return wrap32(a + b)
-        if op == "-":   return wrap32(a - b)
-        if op == "*":   return wrap32(a * b)
-        if op == "/":   return None if b == 0 else wrap32(a // b)
-        if op == "%":   return None if b == 0 else a % b
-        if op == "==":  return int(a == b)
-        if op == "!=":  return int(a != b)
-        if op == "<":   return int(a < b)
-        if op == "<=":  return int(a <= b)
-        if op == ">":   return int(a > b)
-        if op == ">=":  return int(a >= b)
-        if op == "and": return int(a == 1 and b == 1)
-        if op == "or":  return int(a == 1 or b == 1)
-        raise ValueError(op)
 
     def run_unit(self, name):
         unit = self.units[name]
@@ -63,15 +67,14 @@ class Simulator:
         while True:
             for ins in block.instrs:
                 self.steps += 1
+                self.executed[id(ins)] = self.executed.get(id(ins), 0) + 1
                 if self.steps > MAX_STEPS:
                     raise RuntimeError(f"stopped after {MAX_STEPS} steps (infinite loop?)")
 
                 if isinstance(ins, Copy):
                     self.scores[ins.dest] = self.get(ins.src)
                 elif isinstance(ins, Compute):
-                    a = self.get(ins.a)
-                    result = self.compute(ins.op, a, self.get(ins.b))
-                    self.scores[ins.dest] = a if result is None else result
+                    self.scores[ins.dest] = compute(ins.op, self.get(ins.a), self.get(ins.b))
                 elif isinstance(ins, CallFn):
                     self.run_unit(ins.name)
                 elif isinstance(ins, Say):
@@ -97,6 +100,10 @@ class Simulator:
                     break
                 elif isinstance(ins, Branch):
                     block = blocks[ins.if_true if self.get(ins.cond) == 1 else ins.if_false]
+                    break
+                elif isinstance(ins, BranchCmp):
+                    ok = compute(ins.op, self.get(ins.a), self.get(ins.b)) == 1
+                    block = blocks[ins.if_true if ok else ins.if_false]
                     break
                 elif isinstance(ins, Ret):
                     return

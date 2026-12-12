@@ -19,6 +19,8 @@
 #   goto L          return run function <L>
 #   branch c ? T:F  execute if score c matches 1 run return run function <T>
 #                   return run function <F>
+#   branch a<b ? T:F  (made by the optimizer) the comparison goes straight into the execute:
+#                   execute if score a < b run return run function <T>
 #   return          return 1
 #   call f          function <f's entry block>
 #
@@ -41,7 +43,7 @@ import os
 import re
 
 from .errors import BlockyError
-from .ir import Copy, Compute, CallFn, Say, SetBlock, Summon, Give, Goto, Branch, Ret
+from .ir import Copy, Compute, CallFn, Say, SetBlock, Summon, Give, Goto, Branch, BranchCmp, Ret
 
 # Datapack version. 61 = Minecraft 1.21.4. The "supported" range makes the
 # pack load without warnings on 1.21 (48) up to newer releases.
@@ -182,6 +184,15 @@ class CodeGen:
             return [f"execute if score {c} matches 1 run return run function {t}",
                     f"return run function {f}"]
 
+        if isinstance(ins, BranchCmp):
+            t = self.func(unit.name, ins.if_true)
+            f = self.func(unit.name, ins.if_false)
+            cond = self.condition(ins.op, ins.a, ins.b)
+            if isinstance(cond, bool):
+                return [f"return run function {t if cond else f}"]
+            return [f"execute {cond} run return run function {t}",
+                    f"return run function {f}"]
+
         if isinstance(ins, Ret):
             return ["return 1"]
 
@@ -218,27 +229,31 @@ class CodeGen:
             cmds.append(f"scoreboard players operation {self.score(dest)} = {t}")
         return cmds
 
-    def compare(self, op, dest, a, b):
-        d = self.score(dest)
+    def condition(self, op, a, b):
+        """The 'if score ...' part of an execute command for a op b
+        (or just True/False if both sides are numbers)."""
         if isinstance(a, int) and isinstance(b, int):
-            result = {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b,
-                      "==": a == b, "!=": a != b}[op]
-            return [f"scoreboard players set {d} {int(result)}"]
+            return {"<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b,
+                    "==": a == b, "!=": a != b}[op]
 
         if isinstance(a, int):                     # 5 < x  is the same as  x > 5
             a, b, op = b, a, FLIPPED[op]
         left = self.score(self.holder(a))
+        word = "unless" if op == "!=" else "if"
 
         if isinstance(b, int):                     # compare with a number: use "matches"
             ranges = {"<": f"..{b - 1}", "<=": f"..{b}", ">": f"{b + 1}..",
                       ">=": f"{b}..", "==": f"{b}", "!=": f"{b}"}
-            word = "unless" if op == "!=" else "if"
-            return [f"execute store success score {d} {word} score {left} matches {ranges[op]}"]
+            return f"{word} score {left} matches {ranges[op]}"
 
         right = self.score(self.holder(b))
-        if op == "!=":
-            return [f"execute store success score {d} unless score {left} = {right}"]
-        return [f"execute store success score {d} if score {left} {COMPARE[op]} {right}"]
+        return f"{word} score {left} {COMPARE.get(op, '=')} {right}"
+
+    def compare(self, op, dest, a, b):
+        cond = self.condition(op, a, b)
+        if isinstance(cond, bool):
+            return [f"scoreboard players set {self.score(dest)} {int(cond)}"]
+        return [f"execute store success score {self.score(dest)} {cond}"]
 
     def say(self, ins):
         cmds = []

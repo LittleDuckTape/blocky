@@ -12,6 +12,7 @@ section number.
 | 5 Static semantics | scopes, types, built-ins, no recursion | `blocky/semantic.py` |
 | 6 Intermediate code | three-address code in basic blocks | `blocky/ir.py`, `blocky/simulator.py` |
 | 7 Runtime model | how values live inside Minecraft | `blocky/codegen.py` |
+| 8 Optimizer | passes that shrink the IR | `blocky/optimizer.py`, `blocky/stats.py` |
 
 ## 1. Scope decisions (after the milestone review)
 
@@ -293,9 +294,10 @@ O(nesting depth), so the whole phase is O(n) in program size.
 * All parameters are `int`.
 * The return type is inferred from the `return` statements: all of them must
   return `int`, all `bool`, or all nothing (`void`).
-* A function that returns a value must return on every path: its last
-  statement is a `return`, or an `if`/`else` whose both branches end in
-  one. (A `while` loop doesn't count; it might run zero times.)
+* A function that returns a value must return on every path: one of its
+  statements is a `return`, or an `if`/`else` whose both branches always
+  return. (A `while` loop doesn't count; it might run zero times.) Code
+  after such a statement can never run; the optimizer removes it.
 * Calls must pass exactly as many arguments as there are parameters, all
   `int`. The result of a `void` function cannot be used as a value.
 * `return` is only allowed inside a function.
@@ -421,3 +423,56 @@ compared against.
   1.21 and on later releases.
 * A long-running loop is limited by the gamerule `maxCommandChainLength`
   (65536 commands per run by default).
+
+## 8. Optimizer
+
+`python -m blocky opt FILE.bk` prints the optimized intermediate code and
+`python -m blocky stats FILE.bk` prints before/after numbers. `build` always
+uses the optimized code.
+
+### 8.1 Passes
+
+| # | Pass | Example |
+|---|---|---|
+| 1 | Constant folding and algebraic rules | `#t = 2 * 3` becomes `#t = 6`; `x * 1`, `x + 0`, `x / 1` become `x`; `x * 0` becomes `0` |
+| 2 | Copy propagation (inside a block) | `#t2 = square.#ret` then `say #t2` becomes `say square.#ret` |
+| 3 | Merging a computation with the copy after it | `#t3 = i + 1` then `i = #t3` becomes `i = i + 1` |
+| 4 | Dead code elimination | `#t = ...` is removed if `#t` is never read (same for `f.#ret`) |
+| 5 | Branch folding | `branch 1 ? A : B` becomes `goto A` |
+| 6 | Unreachable block removal | blocks no jump reaches (e.g. after a `return`) are deleted |
+| 7 | Jump threading | `goto L` where `L` is only `goto M` becomes `goto M`; where `L` is only `return`, it becomes `return` |
+| 8 | Block merging | `A` ends in `goto B` and nothing else jumps to `B`: `B`'s code is appended to `A` |
+| 9 | Compare-and-branch fusion | `#t = i <= 10` then `branch #t` becomes `branch i <= 10`, which is one `execute if score ... matches ..10 run return run function ...` command |
+
+Passes 1 to 9 repeat until a whole round changes nothing (a fixed point).
+Each round is O(n) in the size of the IR. One pass often creates work for
+another: folding makes a temporary dead, and merging blocks lets propagation
+see more instructions at once.
+
+### 8.2 Why it is safe
+
+* Only compiler-made names (`#t...`, `f.#ret`) are ever removed. User
+  variables stay, because the player can see them with `/scoreboard`.
+* Propagation is local to one basic block. A `call` can change any global,
+  parameter or return slot, so after a call it forgets everything except
+  facts about temporaries (temporaries are unique in the whole program, so a
+  called function cannot touch them).
+* Folding uses the simulator's own arithmetic (`compute` in
+  `blocky/simulator.py`), so a folded result is exactly what Minecraft would
+  have computed, including 32-bit wrap-around and division by zero.
+* The tests run every example and test program before and after
+  optimization, in the simulator and as a datapack in the fake Minecraft,
+  and require identical chat output, blocks, summons/gives and user
+  variables.
+
+### 8.3 Results
+
+| Program | Datapack commands (before → after) | Minecraft commands run (before → after) |
+|---|---|---|
+| `squares.bk` | 44 → 34 (−22%) | 628 → 471 (−25%) |
+| `staircase.bk` | 33 → 27 (−18%) | 957 → 751 (−21%) |
+| `features.bk` | 94 → 76 (−19%) | 642 → 496 (−22%) |
+
+"Commands run" counts every command Minecraft executes for `on load`. A
+test checks that it equals the count from actually running the datapack in
+`tests/fake_minecraft.py`.
