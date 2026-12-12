@@ -11,7 +11,7 @@ section number.
 | 4 Parsing strategy | why recursive descent / LL(1) | `blocky/parser.py` |
 | 5 Static semantics | scopes, types, built-ins, no recursion | `blocky/semantic.py` |
 | 6 Intermediate code | three-address code in basic blocks | `blocky/ir.py`, `blocky/simulator.py` |
-| 7 Runtime model | how values live inside Minecraft | `blocky/codegen.py` (step 5) |
+| 7 Runtime model | how values live inside Minecraft | `blocky/codegen.py` |
 
 ## 1. Scope decisions (after the milestone review)
 
@@ -377,15 +377,15 @@ Notes:
 
 `blocky/simulator.py` runs the intermediate code with Minecraft's scoreboard
 rules: 32-bit wrap-around, `/` rounding down and `%` taking the sign of the
-right side (Java's `floorDiv`/`floorMod`), division by zero leaving the
-value unchanged, and unset variables reading as 0. It is used to test the
+right side (Java's `floorDiv`/`floorMod`), `a / 0` giving `a` (Minecraft
+refuses to divide, so the copy of `a` made just before is kept), and unset variables reading as 0. It is used to test the
 IR, and later as the reference the optimizer and the in-game tests are
 compared against.
 
-## 7. Runtime model (implemented in step 5)
+## 7. Runtime model
 
-* Every variable is a fake player on one scoreboard objective named
-  `blocky`. The semantic phase picks the name (the *slot*): global `x` is
+* Every variable is a fake player on one scoreboard objective named after
+  the datapack (`squares.bk` gives the namespace and objective `squares`). The semantic phase picks the name (the *slot*): global `x` is
   `$x`, local `n` of function `square` is `$square.n`, and `i` declared in
   `on load` is `$load.i`. `bool`s are stored as 0 or 1. Temporaries are
   `#t0`, `#t1`, ... and a function's return value is `square.#ret`.
@@ -393,13 +393,31 @@ compared against.
   parameters and locals, so fixed slots work and no call stack is needed.
 * Integer constants needed by `*=` `/=` `%=` live in fake players `#c5`,
   `#c10`, ... set once at load.
-* Each basic block becomes its own `.mcfunction` file. `goto L` becomes a
-  call to `L`'s function, and `branch` becomes an `execute if score ...`
-  that calls one of two functions. A `while` loop is therefore a function
-  that keeps calling itself while the condition holds.
+* Each basic block becomes its own `.mcfunction` file. `goto L` becomes
+  `return run function L`, `branch` becomes
+  `execute if score c matches 1 run return run function T` followed by
+  `return run function F`, and `return` becomes `return 1`. A `while` loop
+  is therefore a function that keeps calling itself while the condition
+  holds.
+* Every block file ends in a `return`, because since Minecraft 1.20.3
+  `return run function X` only stops the current file if `X` returns a
+  value. The last block of every chain returns 1 and each jump passes it
+  back up, so after the `then` side of a branch has run, the jump to the
+  `else` side is skipped.
 * A computed coordinate is copied into storage with
   `execute store result storage blocky:args x int 1 run scoreboard players get $x blocky`,
   and the command runs from a generated macro function containing a line
   such as `$setblock $(x) $(y) $(z) minecraft:gold_block`.
-* `on load` bodies run from `minecraft:load`; `on tick` bodies from
-  `minecraft:tick`.
+* `<ns>:run` creates the objective, sets the `#c` constants, runs `init`
+  and then every `on load` body. It is in the `minecraft:load` tag, so it
+  runs on world load and on `/reload`. `<ns>:tick` runs every `on tick`
+  body and is in the `minecraft:tick` tag.
+* Layout: `data/<ns>/function/fn/<function>/<block>.mcfunction` for
+  functions, `load/`, `tick/` and `init/` for the rest, and `macro/` for the
+  macro functions. Function folders are lowercased, because Minecraft
+  resource names must be lowercase.
+* `pack.mcmeta` declares `pack_format` 61 (1.21.4) with `supported_formats`
+  and `min_format`/`max_format` from 48 (1.21) upwards, so the pack loads on
+  1.21 and on later releases.
+* A long-running loop is limited by the gamerule `maxCommandChainLength`
+  (65536 commands per run by default).

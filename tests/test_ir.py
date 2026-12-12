@@ -129,8 +129,8 @@ class TestBehaviour(unittest.TestCase):
         # rounds down (not toward zero), % has the sign of the right side
         self.assertEqual(chat(in_load('var a = -7\nsay(a / 2, " ", a % 3)')), ["-4 2"])
 
-    def test_divide_by_zero_at_runtime_keeps_value(self):
-        self.assertEqual(chat(in_load("var z = 0\nvar a = 5\na = a / z\nsay(a)")), ["0"])
+    def test_divide_by_zero_at_runtime_gives_left_side(self):
+        self.assertEqual(chat(in_load("var z = 0\nvar a = 5\na = a / z\nsay(a)")), ["5"])
 
     def test_overflow_wraps(self):
         self.assertEqual(chat(in_load("var a = 2147483647\nsay(a + 1)")), ["-2147483648"])

@@ -4,7 +4,10 @@
 #   python -m blocky check  examples/squares.bk    (phase 3: semantic check)
 #   python -m blocky ir     examples/squares.bk    (phase 4: show the intermediate code)
 #   python -m blocky run    examples/squares.bk    (run the intermediate code in the simulator)
+#   python -m blocky build  examples/squares.bk    (phase 5: write the datapack to build/squares/)
+#   python -m blocky build  examples/squares.bk OUT_FOLDER
 
+import os
 import sys
 from .errors import BlockyError
 from .lexer import tokenize
@@ -13,14 +16,17 @@ from .nodes import show_tree
 from .semantic import check, show_result
 from .ir import build_ir, show_ir
 from .simulator import Simulator, show_run
+from .codegen import generate, namespace_for
 
-COMMANDS = ["tokens", "parse", "check", "ir", "run"]
+COMMANDS = ["tokens", "parse", "check", "ir", "run", "build"]
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in COMMANDS:
+    ok = len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[1] == "build")
+    if not ok or sys.argv[1] not in COMMANDS:
         for c in COMMANDS:
             print(f"usage: python -m blocky {c} FILE.bk")
+        print("       python -m blocky build FILE.bk OUT_FOLDER")
         return 1
 
     command = sys.argv[1]
@@ -48,8 +54,18 @@ def main():
         ir = build_ir(tree, result)
         if command == "ir":
             print(show_ir(ir))
-        else:
+        elif command == "run":
             print(show_run(Simulator(ir).run()))
+        else:
+            ns = namespace_for(filename)
+            out_dir = sys.argv[3] if len(sys.argv) == 4 else os.path.join("build", ns)
+            pack = generate(ir, ns)
+            pack.write(out_dir, f"Made with Blocky from {os.path.basename(filename)}")
+            print(f"wrote {out_dir}")
+            print(f"  {len(pack.files)} .mcfunction files, {pack.command_count()} commands")
+            print(f"copy the '{ns}' folder into .minecraft/saves/<world>/datapacks/, then:")
+            print(f"  /reload               (runs 'on load' again)")
+            print(f"  /function {ns}:run    (same thing, by hand)")
     except BlockyError as e:
         print(e.show(source, filename))
         return 1

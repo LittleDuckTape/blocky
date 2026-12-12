@@ -9,7 +9,8 @@
 #   - values are 32-bit ints and wrap around on overflow
 #   - "/" rounds down and "%" takes the sign of the right side
 #     (Java's floorDiv/floorMod, which happen to be Python's // and %)
-#   - dividing by 0 leaves the value unchanged (the command just fails)
+#   - d = a / 0 gives a: the generated code copies a into d first, then the
+#     divide command fails and leaves d as it is
 #   - a variable that was never set reads as 0
 
 from .ir import Copy, Compute, CallFn, Say, SetBlock, Summon, Give, Goto, Branch, Ret
@@ -68,9 +69,9 @@ class Simulator:
                 if isinstance(ins, Copy):
                     self.scores[ins.dest] = self.get(ins.src)
                 elif isinstance(ins, Compute):
-                    result = self.compute(ins.op, self.get(ins.a), self.get(ins.b))
-                    if result is not None:
-                        self.scores[ins.dest] = result
+                    a = self.get(ins.a)
+                    result = self.compute(ins.op, a, self.get(ins.b))
+                    self.scores[ins.dest] = a if result is None else result
                 elif isinstance(ins, CallFn):
                     self.run_unit(ins.name)
                 elif isinstance(ins, Say):
