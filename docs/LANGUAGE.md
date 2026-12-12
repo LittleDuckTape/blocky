@@ -387,7 +387,7 @@ compared against.
 ## 7. Runtime model
 
 * Every variable is a fake player on one scoreboard objective named after
-  the datapack (`squares.bk` gives the namespace and objective `squares`). The semantic phase picks the name (the *slot*): global `x` is
+  the datapack (`pyramid.bk` gives the namespace and objective `pyramid`). The semantic phase picks the name (the *slot*): global `x` is
   `$x`, local `n` of function `square` is `$square.n`, and `i` declared in
   `on load` is `$load.i`. `bool`s are stored as 0 or 1. Temporaries are
   `#t0`, `#t1`, ... and a function's return value is `square.#ret`.
@@ -469,9 +469,18 @@ see more instructions at once.
 
 | Program | Datapack commands (before → after) | Minecraft commands run (before → after) |
 |---|---|---|
-| `squares.bk` | 44 → 34 (−22%) | 628 → 471 (−25%) |
-| `staircase.bk` | 33 → 27 (−18%) | 957 → 751 (−21%) |
-| `features.bk` | 94 → 76 (−19%) | 642 → 496 (−22%) |
+| `examples/pyramid.bk` | 57 → 46 (−19%) | 30,525 → 26,092 (−14%) |
+| `examples/dome.bk` | 80 → 57 (−28%) | 38,042 → 31,849 (−16%) |
+| `examples/checkerboard.bk` | 52 → 41 (−21%) | 6,603 → 5,002 (−24%) |
+| `tests/programs/squares.bk` | 44 → 34 (−22%) | 628 → 471 (−25%) |
+| `tests/programs/staircase.bk` | 33 → 27 (−18%) | 957 → 751 (−21%) |
+| `tests/programs/features.bk` | 94 → 76 (−19%) | 642 → 496 (−22%) |
+
+The dome shows why the command count matters. A first version that worked
+out `x*x + y*y + z*z` for every block needed 103,792 commands unoptimized
+and 77,927 optimized: both over the 65,536 limit, so Minecraft would stop
+it halfway. Computing `x*x + y*y` once per row brought it to 31,849 with the
+same 265 blocks. A test checks that every example stays under the limit.
 
 "Commands run" counts every command Minecraft executes for `on load`. A
 test checks that it equals the count from actually running the datapack in

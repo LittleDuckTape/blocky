@@ -11,6 +11,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
 from fake_minecraft import FakeMinecraft
+from bk_files import all_bk_files, read
 
 from blocky.lexer import tokenize
 from blocky.parser import parse
@@ -20,9 +21,6 @@ from blocky.optimizer import optimize
 from blocky.simulator import Simulator
 from blocky.codegen import generate
 from blocky.stats import measure
-
-EXAMPLES = os.path.join(os.path.dirname(__file__), "..", "examples")
-
 
 def ir_of(src):
     tree = parse(tokenize(src))
@@ -70,10 +68,8 @@ PROGRAMS = {
 def all_programs():
     for name, src in PROGRAMS.items():
         yield name, src
-    for name in sorted(os.listdir(EXAMPLES)):
-        if name.endswith(".bk"):
-            with open(os.path.join(EXAMPLES, name), encoding="utf-8") as f:
-                yield name, f.read()
+    for name, src in all_bk_files():
+        yield name, src
 
 
 class TestSameBehaviour(unittest.TestCase):
@@ -191,11 +187,16 @@ class TestPasses(unittest.TestCase):
         self.assertFalse(any(isinstance(i, Branch) for i in instrs))
 
     def test_examples_get_smaller(self):
-        with open(os.path.join(EXAMPLES, "squares.bk"), encoding="utf-8") as f:
-            ir = ir_of(f.read())
-        before, after = measure(ir), measure(optimize(ir)[0])
-        self.assertLess(after["commands"], before["commands"])
-        self.assertLess(after["commands_run"], before["commands_run"])
+        for name, src in all_bk_files():
+            ir = ir_of(src)
+            before, after = measure(ir), measure(optimize(ir)[0])
+            self.assertLess(after["commands"], before["commands"], name)
+            self.assertLess(after["commands_run"], before["commands_run"], name)
+
+    def test_examples_fit_in_minecraft_limit(self):
+        # Minecraft stops a run after 65536 commands (gamerule maxCommandChainLength)
+        for name, src in all_bk_files():
+            self.assertLess(measure(optimize(ir_of(src))[0])["commands_run"], 65536, name)
 
 
 if __name__ == "__main__":

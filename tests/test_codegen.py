@@ -12,6 +12,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(__file__))
 from fake_minecraft import FakeMinecraft
+from bk_files import all_bk_files, read
 
 from blocky.errors import BlockyError
 from blocky.lexer import tokenize
@@ -20,9 +21,6 @@ from blocky.semantic import check
 from blocky.ir import build_ir
 from blocky.codegen import generate
 from blocky.simulator import Simulator
-
-EXAMPLES = os.path.join(os.path.dirname(__file__), "..", "examples")
-
 
 def in_load(body):
     return "on load {\n" + body + "\n}"
@@ -61,13 +59,11 @@ class CodegenTest(unittest.TestCase):
 class TestSameAsSimulator(CodegenTest):
 
     def test_examples(self):
-        for name in sorted(os.listdir(EXAMPLES)):
-            if name.endswith(".bk"):
-                with self.subTest(example=name):
-                    with open(os.path.join(EXAMPLES, name), encoding="utf-8") as f:
-                        self.same_as_simulator(f.read(), ticks=5)
-                    shutil.rmtree(self.tmp)
-                    self.tmp = tempfile.mkdtemp()
+        for name, src in all_bk_files():
+            with self.subTest(example=name):
+                self.same_as_simulator(src, ticks=5)
+                shutil.rmtree(self.tmp)
+                self.tmp = tempfile.mkdtemp()
 
     def test_code_after_loop_runs_once(self):
         # regression test: before every block ended in "return", the code after a
@@ -137,8 +133,7 @@ class TestFiles(CodegenTest):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "data/minecraft/tags/function/tick.json")))
 
     def test_every_block_file_ends_with_return(self):
-        with open(os.path.join(EXAMPLES, "features.bk"), encoding="utf-8") as f:
-            ir, pack = self.build(f.read())
+        ir, pack = self.build(read("features.bk"))
         for path, cmds in pack.files.items():
             if path in ("run", "tick") or path.startswith("macro/"):
                 continue

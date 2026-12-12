@@ -5,16 +5,17 @@
 #   - behaviour: running the IR in the simulator prints the right things
 
 import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from bk_files import all_bk_files, read
 
 from blocky.lexer import tokenize
 from blocky.parser import parse
 from blocky.semantic import check
 from blocky.ir import build_ir, Copy, Compute, CallFn, Goto, Branch, Ret, ENDS_BLOCK
 from blocky.simulator import Simulator
-
-EXAMPLES = os.path.join(os.path.dirname(__file__), "..", "examples")
-
 
 def ir_of(src):
     tree = parse(tokenize(src))
@@ -34,10 +35,7 @@ def in_load(body):
 
 
 def example_files():
-    for name in sorted(os.listdir(EXAMPLES)):
-        if name.endswith(".bk"):
-            with open(os.path.join(EXAMPLES, name), encoding="utf-8") as f:
-                yield name, f.read()
+    return all_bk_files()
 
 
 class TestShape(unittest.TestCase):
@@ -110,17 +108,35 @@ class TestShape(unittest.TestCase):
 class TestBehaviour(unittest.TestCase):
 
     def test_squares_example(self):
-        with open(os.path.join(EXAMPLES, "squares.bk"), encoding="utf-8") as f:
-            sim = run(f.read())
+        sim = run(read("squares.bk"))
         self.assertEqual(sim.chat[0], "square of 1 is 1")
         self.assertEqual(sim.chat[-1], "square of 10 is 100")
         self.assertEqual(len(sim.world), 21)
         self.assertEqual(sim.world[(20, 64, 40)], "gold_block")   # 20*20/10 = 40
 
     def test_staircase_example(self):
-        with open(os.path.join(EXAMPLES, "staircase.bk"), encoding="utf-8") as f:
-            sim = run(f.read())
+        sim = run(read("staircase.bk"))
         self.assertEqual(len(sim.world), 55)     # 1 + 2 + ... + 10
+
+    def test_pyramid_example(self):
+        sim = run(read("pyramid.bk"))
+        # layers of 19x19, 17x17, ..., 1x1
+        self.assertEqual(len(sim.world), sum(n * n for n in range(1, 20, 2)))
+        self.assertEqual(sim.world[(9, -51, 9)], "sandstone")       # the top block
+        self.assertEqual(sim.chat, ["pyramid done"])
+
+    def test_dome_example(self):
+        sim = run(read("dome.bk"))
+        for (x, y, z) in sim.world:
+            d = (x - 30) ** 2 + (y + 60) ** 2 + z ** 2
+            self.assertTrue(36 < d <= 49)         # every block is on the shell
+        self.assertEqual(len(sim.world), 265)
+
+    def test_checkerboard_example(self):
+        sim = run(read("checkerboard.bk"))
+        self.assertEqual(len(sim.world), 256)
+        self.assertEqual(sim.world[(-30, -61, 0)], "black_concrete")
+        self.assertEqual(sim.world[(-29, -61, 0)], "white_concrete")
 
     def test_precedence(self):
         self.assertEqual(chat(in_load("say(1 + 2 * 3, \" \", (1 + 2) * 3)")), ["7 9"])

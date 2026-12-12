@@ -1,7 +1,11 @@
 # Lexer tests. Run with:  python -m unittest discover tests
 
 import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from bk_files import all_bk_files
 
 from blocky.errors import BlockyError
 from blocky.lexer import tokenize
@@ -87,11 +91,8 @@ class TestLexer(unittest.TestCase):
     # --- example programs ---
 
     def test_examples(self):
-        folder = os.path.join(os.path.dirname(__file__), "..", "examples")
-        for name in os.listdir(folder):
-            if name.endswith(".bk"):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    self.assertEqual(tokenize(f.read())[-1].kind, "EOF")
+        for name, src in all_bk_files():
+            self.assertEqual(tokenize(src)[-1].kind, "EOF", name)
 
 
 if __name__ == "__main__":

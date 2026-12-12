@@ -1,0 +1,31 @@
+// dome.bk: a hollow glass dome (half a sphere) on the superflat ground.
+// Radius 7, centred at x 30, z 0: a block goes where the distance from the
+// centre is between 6 and 7 (compared as squares, so no square roots needed).
+// x*x + y*y is worked out once per row instead of once per block: that keeps
+// the run at about 32,000 commands instead of 78,000, under Minecraft's
+// 65,536-command limit (gamerule maxCommandChainLength).
+// To look at it: /tp @s 30 -50 -20 facing 30 -57 0
+on load {
+    var r = 7
+    var ground = -60
+    var outer = r * r
+    var inner = (r - 1) * (r - 1)
+    var x = -r
+    while x <= r {
+        var y = 0
+        while y <= r {
+            var xy = x * x + y * y
+            var z = -r
+            while z <= r {
+                var d = xy + z * z
+                if d <= outer and d > inner {
+                    setblock(x + 30, ground + y, z, "glass")
+                }
+                z = z + 1
+            }
+            y = y + 1
+        }
+        x = x + 1
+    }
+    say("dome done")
+}

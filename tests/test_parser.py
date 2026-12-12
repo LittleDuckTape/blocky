@@ -1,7 +1,11 @@
 # Parser tests. Run with:  python -m unittest discover tests
 
 import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from bk_files import all_bk_files
 
 from blocky.errors import BlockyError
 from blocky.lexer import tokenize
@@ -145,11 +149,8 @@ class TestGrammar(unittest.TestCase):
         self.assertEqual(ll1_check.find_conflicts(first, follow), [])
 
     def test_examples_parse(self):
-        folder = os.path.join(os.path.dirname(__file__), "..", "examples")
-        for name in os.listdir(folder):
-            if name.endswith(".bk"):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    self.assertIsInstance(parse_src(f.read()), Program)
+        for name, src in all_bk_files():
+            self.assertIsInstance(parse_src(src), Program, name)
 
 
 if __name__ == "__main__":

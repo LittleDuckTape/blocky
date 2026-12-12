@@ -14,8 +14,16 @@
 import json
 import os
 import re
+import sys
+import threading
 
 MAX_COMMANDS = 65536
+
+# Every loop iteration is one more nested function call (while_body calls
+# while_cond calls while_body ...). Real Minecraft keeps these on its own heap,
+# so the only limit there is MAX_COMMANDS. This fake one uses Python's call
+# stack, which by default only allows about 1000 nested calls, so allow more.
+sys.setrecursionlimit(200_000)
 
 
 def wrap32(n):
@@ -199,9 +207,30 @@ class FakeMinecraft:
     # ---------- like loading the world ----------
 
     def load(self, ticks=0):
-        self.run_function(f"{self.ns}:run")
-        for _ in range(ticks):
-            if os.path.exists(os.path.join(self.dir, "tick.mcfunction")):
-                self.commands_run = 0           # the limit is per tick
-                self.run_function(f"{self.ns}:tick")
+        # run in a thread with a big stack (Windows gives Python a small one)
+        errors = []
+
+        def work():
+            try:
+                self.run_function(f"{self.ns}:run")
+                for _ in range(ticks):
+                    if os.path.exists(os.path.join(self.dir, "tick.mcfunction")):
+                        self.commands_run = 0           # the limit is per tick
+                        self.run_function(f"{self.ns}:tick")
+            except Exception as e:
+                errors.append(e)
+
+        try:
+            old_size = threading.stack_size(128 * 1024 * 1024)   # Windows allows at most 256 MB
+        except ValueError:
+            old_size = None                                       # keep the default size
+        try:
+            t = threading.Thread(target=work)
+            t.start()
+            t.join()
+        finally:
+            if old_size is not None:
+                threading.stack_size(old_size)
+        if errors:
+            raise errors[0]
         return self

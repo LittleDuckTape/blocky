@@ -4,14 +4,19 @@ A compiler from a small imperative language to Minecraft Java datapacks.
 Compilation Techniques (COMP6062001) final project.
 
 ```
-fn square(n) {
-    return n * n
-}
-
+// a 16x16 black and white checkerboard floor
 on load {
     var x = 0
-    while x <= 20 {
-        setblock(x, 64, square(x) / 10, "gold_block")
+    while x < 16 {
+        var z = 0
+        while z < 16 {
+            if (x + z) % 2 == 0 {
+                setblock(x - 30, -61, z, "black_concrete")
+            } else {
+                setblock(x - 30, -61, z, "white_concrete")
+            }
+            z = z + 1
+        }
         x = x + 1
     }
 }
@@ -27,27 +32,43 @@ Generated datapacks need Minecraft Java 1.21 or newer.
 ## Usage
 
 ```bash
-python -m blocky tokens examples/squares.bk   # phase 1: print the token stream
-python -m blocky parse examples/squares.bk    # phase 2: print the syntax tree
-python -m blocky check examples/squares.bk    # phase 3: semantic check
-python -m blocky ir examples/squares.bk       # phase 4: print the intermediate code
-python -m blocky opt examples/squares.bk      # phase 6: print the optimized intermediate code
-python -m blocky stats examples/squares.bk    # before/after numbers for the optimizer
-python -m blocky run examples/squares.bk      # run the optimized code in the simulator
-python -m blocky build examples/squares.bk    # phase 5: write the (optimized) datapack to build/squares/
+python -m blocky tokens examples/pyramid.bk   # phase 1: print the token stream
+python -m blocky parse examples/pyramid.bk    # phase 2: print the syntax tree
+python -m blocky check examples/pyramid.bk    # phase 3: semantic check
+python -m blocky ir examples/pyramid.bk       # phase 4: print the intermediate code
+python -m blocky opt examples/pyramid.bk      # phase 6: print the optimized intermediate code
+python -m blocky stats examples/pyramid.bk    # before/after numbers for the optimizer
+python -m blocky run examples/pyramid.bk      # run the optimized code in the simulator
+python -m blocky build examples/pyramid.bk    # phase 5: write the (optimized) datapack to build/pyramid/
 python -m blocky.ll1_check                    # FIRST/FOLLOW table + LL(1) proof
 ```
 
+## Examples
+
+| File | Builds | Blocks | Minecraft commands run |
+|---|---|---|---|
+| `examples/pyramid.bk` | sandstone pyramid, 10 layers | 1330 | 26,092 |
+| `examples/dome.bk` | hollow glass half-sphere, radius 7 | 265 | 31,849 |
+| `examples/checkerboard.bk` | 16x16 black and white floor | 256 | 5,002 |
+
+All three build on the ground of a superflat world (y -60) and sit side by
+side. The first lines of each file say where it builds and give a `/tp`
+command to look at it. `tests/programs/` has smaller programs that the tests
+use to cover the rest of the language (functions, `summon`, `give`, `on tick`).
+
 ## Try it in Minecraft
 
-1. `python -m blocky build examples/squares.bk`
-2. Copy the folder `build/squares` into `.minecraft/saves/<your world>/datapacks/`.
-3. In the world, stand near where the program builds (squares builds around
-   x 0-20, y 64, z 0-40), e.g. `/tp @s 10 70 -5`.
-4. `/reload` runs the program. You can also run it again with `/function squares:run`.
+1. Make a world: Creative, Superflat, cheats on (Java 1.21 or newer).
+2. `python -m blocky build examples/pyramid.bk`
+3. Copy the folder `build/pyramid` into `.minecraft/saves/<your world>/datapacks/`.
+4. In the world, `/reload` runs the program. Run it again any time with
+   `/function pyramid:run`.
+5. `/tp @s 9 -45 -20 facing 9 -55 9` to look at it.
 
 `on load` also runs when the world opens, before you can see chat, so use
-`/reload` once you are in.
+`/reload` once you are in. If you load several examples at once and one stops
+halfway, run them one at a time with `/function <name>:run`: Minecraft stops
+a run after 65,536 commands (gamerule `maxCommandChainLength`).
 
 ## Tests
 

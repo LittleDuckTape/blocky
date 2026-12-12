@@ -1,0 +1,19 @@
+// checkerboard.bk: a 16x16 black and white checkerboard floor.
+// Replaces the grass at y -61, at x -30..-15, z 0..15.
+// A square is black when x + z is even.
+// To look at it: /tp @s -22 -50 -12 facing -22 -61 8
+on load {
+    var x = 0
+    while x < 16 {
+        var z = 0
+        while z < 16 {
+            if (x + z) % 2 == 0 {
+                setblock(x - 30, -61, z, "black_concrete")
+            } else {
+                setblock(x - 30, -61, z, "white_concrete")
+            }
+            z = z + 1
+        }
+        x = x + 1
+    }
+}

@@ -1,7 +1,11 @@
 # Semantic check tests. Run with:  python -m unittest discover tests
 
 import os
+import sys
 import unittest
+
+sys.path.insert(0, os.path.dirname(__file__))
+from bk_files import all_bk_files
 
 from blocky.errors import BlockyError
 from blocky.lexer import tokenize
@@ -21,11 +25,8 @@ def in_load(body):
 class TestValidPrograms(unittest.TestCase):
 
     def test_examples_pass(self):
-        folder = os.path.join(os.path.dirname(__file__), "..", "examples")
-        for name in os.listdir(folder):
-            if name.endswith(".bk"):
-                with open(os.path.join(folder, name), encoding="utf-8") as f:
-                    check_src(f.read())     # must not raise
+        for name, src in all_bk_files():
+            check_src(src)     # must not raise
 
     def test_callees_are_checked_first(self):
         # c calls b, b calls a, so the order must be a, b, c (even though c is written first)

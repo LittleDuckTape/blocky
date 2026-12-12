@@ -1,0 +1,22 @@
+// pyramid.bk: a sandstone pyramid standing on the superflat ground.
+// 10 layers (19x19 at the bottom, 1x1 at the top) = 1330 blocks,
+// built at x 0..18, z 0..18, starting on the ground at y -60.
+// To look at it: /tp @s 9 -45 -20 facing 9 -55 9
+on load {
+    var size = 10
+    var ground = -60
+    var level = 0
+    while level < size {
+        var x = level
+        while x < 2 * size - 1 - level {
+            var z = level
+            while z < 2 * size - 1 - level {
+                setblock(x, ground + level, z, "sandstone")
+                z = z + 1
+            }
+            x = x + 1
+        }
+        level = level + 1
+    }
+    say("pyramid done")
+}
