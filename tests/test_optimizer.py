@@ -189,7 +189,8 @@ class TestPasses(unittest.TestCase):
     def test_examples_get_smaller(self):
         for name, src in all_bk_files():
             ir = ir_of(src)
-            before, after = measure(ir), measure(optimize(ir)[0])
+            # 101 ticks so programs that build from 'on tick' (maze.bk) are measured too
+            before, after = measure(ir, ticks=101), measure(optimize(ir)[0], ticks=101)
             self.assertLess(after["commands"], before["commands"], name)
             self.assertLess(after["commands_run"], before["commands_run"], name)
 

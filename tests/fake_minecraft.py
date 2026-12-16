@@ -3,7 +3,7 @@
 # It reads the generated .mcfunction files and runs them one command at a time,
 # copying the real game's rules for the commands our code generator uses:
 #   scoreboard, execute (if/unless/store), function (with macros),
-#   return / return run, data modify storage, tellraw, setblock, summon, give.
+#   return / return run, data modify storage, tellraw, setblock, fill, summon, give.
 #
 # The important rule (Minecraft 1.20.3+):
 #   "return run function X" only stops the current file if X returned a value.
@@ -18,6 +18,22 @@ import sys
 import threading
 
 MAX_COMMANDS = 65536
+FILL_LIMIT = 32768   # a /fill bigger than this fails in Minecraft
+
+
+def fill_box(world, corners, block):
+    # kept separate from blocky/simulator.py on purpose: the fake Minecraft
+    # should not share code with the compiler it is testing
+    x1, y1, z1, x2, y2, z2 = corners
+    xs = range(min(x1, x2), max(x1, x2) + 1)
+    ys = range(min(y1, y2), max(y1, y2) + 1)
+    zs = range(min(z1, z2), max(z1, z2) + 1)
+    if len(xs) * len(ys) * len(zs) > FILL_LIMIT:
+        return
+    for x in xs:
+        for y in ys:
+            for z in zs:
+                world[(x, y, z)] = block
 
 # Every loop iteration is one more nested function call (while_body calls
 # while_cond calls while_body ...). Real Minecraft keeps these on its own heap,
@@ -97,6 +113,8 @@ class FakeMinecraft:
             self.chat.append(self.text(json.loads(" ".join(w[2:]))))
         elif w[0] == "setblock":
             self.world[(int(w[1]), int(w[2]), int(w[3]))] = w[4]
+        elif w[0] == "fill":
+            fill_box(self.world, [int(v) for v in w[1:7]], w[7])
         elif w[0] == "summon":
             self.events.append(f"summon {w[1]} {w[2]} {w[3]} {w[4]}")
         elif w[0] == "give":

@@ -174,6 +174,24 @@ class TestErrors(unittest.TestCase):
     def test_setblock_coordinate_type(self):
         self.check_error(in_load('setblock(1, true, 3, "stone")'), "argument 2 of setblock() needs int")
 
+    def test_block_states_are_allowed(self):
+        check(parse(tokenize(in_load('setblock(1, 2, 3, "oak_leaves[persistent=true]")'))))
+
+    def test_bad_block_states(self):
+        self.check_error(in_load('setblock(1, 2, 3, "oak_leaves[persistent]")'), "not a valid block id")
+
+    def test_block_states_only_for_blocks(self):
+        self.check_error(in_load('summon("pig[age=1]", 1, 2, 3)'), "not a valid entity id")
+
+    def test_fill_argument_count(self):
+        self.check_error(in_load('fill(1, 2, 3, 4, 5, "stone")'), "fill() takes 7 arguments")
+
+    def test_fill_coordinate_type(self):
+        self.check_error(in_load('fill(1, 2, 3, 4, true, 6, "stone")'), "argument 5 of fill() needs int")
+
+    def test_fill_too_big(self):
+        self.check_error(in_load('fill(0, 0, 0, 100, 100, 100, "stone")'), "allows at most 32768")
+
 
 if __name__ == "__main__":
     unittest.main()

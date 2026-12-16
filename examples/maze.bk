@@ -1,0 +1,131 @@
+// maze.bk: a 12x12 hedge maze on the superflat ground, at x 0..24, z 30..54
+// (south of the pyramid and the dome, so all the examples fit in one world).
+// You enter through the gate at the bottom-right (south) and have to find
+// the exit at the top-left (north). Both gates have a black and white
+// checkerboard pad outside. Change seed to get a different maze.
+//
+// It uses the sidewinder algorithm, which needs no arrays: the maze is built
+// one row at a time, so a few variables are enough. The rows are done from
+// south to north. The south row becomes one long corridor; every other row is
+// cut into random "runs" of cells, and each run gets exactly one opening to
+// the row south of it. That always makes a "perfect" maze: there is exactly
+// one path between any two cells, so the exit can always be reached.
+//
+// Minecraft has no random numbers we could check in tests, so we make our
+// own: seed = seed * 1103515245 + 12345 (wraps around like scoreboards do).
+//
+// Uses fill(), so the whole build is about 11,000 commands.
+//
+// Why it waits: 'on load' runs as soon as the world opens, before the player
+// has joined and before the chunks around the maze are loaded. A fill fails
+// completely if any part of its box isn't loaded, so building right away
+// leaves only the checkerboard pads (single setblocks). Instead, 'on load'
+// starts a countdown and 'on tick' builds the maze 100 ticks (5 seconds) later.
+// /reload starts the countdown again, so it rebuilds a fresh maze.
+// In the simulator: python -m blocky run examples/maze.bk 101
+// To start: /tp @s 23 -60 57   (the chat also prints this)
+// To look at it from above: /tp @s 12 -30 42 facing 12 -60 42
+var build_timer = 0             // ticks since the world (re)loaded
+
+on load {
+    build_timer = 0
+}
+
+on tick {
+    if build_timer < 100 {
+        build_timer = build_timer + 1
+        if build_timer == 100 {
+            build_maze()
+        }
+    }
+}
+
+fn build_maze() {
+    var seed = 2026
+    var ox = 0                // north-west corner of the maze
+    var oz = 30
+    var ground = -60          // walls start here, the floor is one lower
+    var wall_h = 3
+    var cols = 12             // size in cells (each cell is 1 block of path)
+    var rows = 12
+
+    var width = 2 * cols + 1  // size in blocks, walls included
+    var depth = 2 * rows + 1
+    var top = ground + wall_h - 1
+
+    // 1. clear the space, lay the floor, fill everything with hedge
+    fill(ox - 3, ground, oz - 4, ox + width + 2, top + 2, oz + depth + 3, "air")
+    fill(ox, ground - 1, oz, ox + width - 1, ground - 1, oz + depth - 1, "smooth_sandstone")
+    fill(ox, ground, oz, ox + width - 1, top, oz + depth - 1, "oak_leaves[persistent=true]")
+
+    // 2. carve the paths, row by row from south to north
+    var row = rows - 1
+    while row >= 0 {
+        var z = oz + 2 * row + 1
+        var run_start = 0
+        var col = 0
+        while col < cols {
+            var x = ox + 2 * col + 1
+            fill(x, ground, z, x, top, z, "air")             // open this cell
+
+            seed = seed * 1103515245 + 12345
+            var r = (seed / 65536) % 32768                   // 0 .. 32767
+
+            // end the run at the east wall, or randomly (never in the south row)
+            var close_run = col == cols - 1
+            if row < rows - 1 and r % 2 == 0 {
+                close_run = true
+            }
+
+            if close_run {
+                if row < rows - 1 {
+                    // one random cell of the run gets an opening to the south
+                    var pick = run_start + r / 2 % (col - run_start + 1)
+                    var px = ox + 2 * pick + 1
+                    fill(px, ground, z + 1, px, top, z + 1, "air")
+                }
+                run_start = col + 1
+            } else {
+                fill(x + 1, ground, z, x + 1, top, z, "air")  // open the wall to the east
+            }
+            col = col + 1
+        }
+        row = row - 1
+    }
+
+    // 3. gates: entrance in the south wall (right), exit in the north wall (left)
+    var in_x = ox + 2 * (cols - 1) + 1
+    var out_x = ox + 1
+    fill(in_x, ground, oz + depth - 1, in_x, top, oz + depth - 1, "air")
+    fill(out_x, ground, oz, out_x, top, oz, "air")
+
+    // 4. a 5x3 checkerboard pad outside each gate
+    var pad = 0
+    while pad < 2 {
+        var gx = in_x
+        var gz = oz + depth             // just south of the entrance
+        if pad == 1 {
+            gx = out_x
+            gz = oz - 3                 // just north of the exit
+        }
+        var dz = 0
+        while dz < 3 {
+            var dx = -2
+            while dx <= 2 {
+                var px = gx + dx
+                var pz = gz + dz
+                if (px + pz) % 2 == 0 {
+                    setblock(px, ground - 1, pz, "black_concrete")
+                } else {
+                    setblock(px, ground - 1, pz, "white_concrete")
+                }
+                dx = dx + 1
+            }
+            dz = dz + 1
+        }
+        pad = pad + 1
+    }
+
+    say("Maze ready! ", cols, " x ", rows, " cells")
+    say("Start: /tp @s ", in_x, " ", ground, " ", oz + depth + 2)
+}

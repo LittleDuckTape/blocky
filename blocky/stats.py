@@ -1,7 +1,8 @@
 # Before/after numbers for the optimizer (used by `python -m blocky stats FILE.bk`).
 #
 # Static numbers  : how big the code is (IR instructions, blocks, files, commands).
-# Dynamic numbers : how much work it does when it runs 'on load'
+# Dynamic numbers : how much work it does when it runs 'on load' (and 'on tick'
+#                   `ticks` times, if asked)
 #   - IR instructions run     counted by the simulator
 #   - Minecraft commands run  each IR instruction that ran, times the number of
 #                             commands the code generator made for it (+1 for the
@@ -20,9 +21,9 @@ ROWS = [
 ]
 
 
-def measure(ir, ns="stats"):
+def measure(ir, ns="stats", ticks=0):
     pack = generate(ir, ns)
-    sim = Simulator(ir).run()
+    sim = Simulator(ir).run(ticks)
 
     commands_run = len(pack.files["run"])
     for u in ir.units:

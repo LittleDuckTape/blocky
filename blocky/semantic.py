@@ -40,12 +40,18 @@ from .nodes import (Program, FnDecl, Event, VarDecl, Assign, If, While, Return,
 BUILTINS = {
     "say":      None,
     "setblock": ["int", "int", "int", "block"],
+    "fill":     ["int", "int", "int", "int", "int", "int", "block"],
     "summon":   ["entity", "int", "int", "int"],
     "give":     ["item", "int"],
 }
 
 # minecraft ids are lowercase, with an optional namespace: gold_block, minecraft:gold_block
+# block ids can also have block states in [ ]: oak_leaves[persistent=true]
 ID_PATTERN = re.compile(r"^([a-z0-9_.-]+:)?[a-z0-9_./-]+$")
+BLOCK_PATTERN = re.compile(r"^([a-z0-9_.-]+:)?[a-z0-9_./-]+(\[[a-z0-9_]+=[a-z0-9_]+(,[a-z0-9_]+=[a-z0-9_]+)*\])?$")
+
+# Minecraft refuses a /fill that covers more than this many blocks
+FILL_LIMIT = 32768
 
 MATH_OPS = {"+", "-", "*", "/", "%"}
 ORDER_OPS = {"<", "<=", ">", ">="}
@@ -371,10 +377,13 @@ class Checker:
                     if not isinstance(a, String):
                         self.error(f"argument {i} of {name}() must be a {kind} id in quotes, "
                                    f'like "gold_block"', a)
-                    if not ID_PATTERN.match(a.value):
+                    pattern = BLOCK_PATTERN if kind == "block" else ID_PATTERN
+                    if not pattern.match(a.value):
                         self.error(f"'{a.value}' is not a valid {kind} id "
                                    f"(ids are lowercase, like gold_block or minecraft:stone)", a)
                     a.type = "string"
+            if name == "fill":
+                self.check_fill_size(args)
             return "void"
 
         # user functions
@@ -385,6 +394,17 @@ class Checker:
         for i, a in enumerate(args, start=1):
             self.need(self.expr(a), "int", f"argument {i} of {name}()", a)
         return fn.return_type
+
+    def check_fill_size(self, args):
+        # only possible when all 6 corners are plain numbers; if they are
+        # computed, a too-big fill just does nothing in Minecraft
+        corners = args[:6]
+        if not all(isinstance(a, Number) for a in corners):
+            return
+        x1, y1, z1, x2, y2, z2 = (a.value for a in corners)
+        size = (abs(x2 - x1) + 1) * (abs(y2 - y1) + 1) * (abs(z2 - z1) + 1)
+        if size > FILL_LIMIT:
+            self.error(f"fill() covers {size} blocks, Minecraft allows at most {FILL_LIMIT}", args[0])
 
     def arg_count(self, name, expected, node):
         if len(node.args) != expected:

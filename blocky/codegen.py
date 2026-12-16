@@ -43,7 +43,7 @@ import os
 import re
 
 from .errors import BlockyError
-from .ir import Copy, Compute, CallFn, Say, SetBlock, Summon, Give, Goto, Branch, BranchCmp, Ret
+from .ir import Copy, Compute, CallFn, Say, SetBlock, Fill, Summon, Give, Goto, Branch, BranchCmp, Ret
 
 # Datapack version. 61 = Minecraft 1.21.4. The "supported" range makes the
 # pack load without warnings on 1.21 (48) up to newer releases.
@@ -131,6 +131,7 @@ class CodeGen:
 
         macro_lines = {
             "setblock": "$setblock $(x) $(y) $(z) $(block)",
+            "fill": "$fill $(x1) $(y1) $(z1) $(x2) $(y2) $(z2) $(block)",
             "summon": "$summon $(entity) $(x) $(y) $(z)",
             "give": "$give @a $(item) $(count)",
         }
@@ -160,6 +161,13 @@ class CodeGen:
                 return [f"setblock {ins.x} {ins.y} {ins.z} {ins.block}"]
             return self.macro("setblock", [("x", ins.x), ("y", ins.y), ("z", ins.z)],
                               [("block", ins.block)])
+
+        if isinstance(ins, Fill):
+            corners = ins.corners()
+            if all(isinstance(v, int) for v in corners):
+                return ["fill " + " ".join(str(v) for v in corners) + f" {ins.block}"]
+            keys = ["x1", "y1", "z1", "x2", "y2", "z2"]
+            return self.macro("fill", list(zip(keys, corners)), [("block", ins.block)])
 
         if isinstance(ins, Summon):
             if all(isinstance(v, int) for v in (ins.x, ins.y, ins.z)):

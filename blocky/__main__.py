@@ -6,6 +6,7 @@
 #   python -m blocky opt    examples/squares.bk    (phase 6: show the optimized intermediate code)
 #   python -m blocky stats  examples/squares.bk    (before/after numbers for the optimizer)
 #   python -m blocky run    examples/squares.bk    (run the optimized code in the simulator)
+#   python -m blocky run    examples/maze.bk 101   (... and also 'on tick' 101 times)
 #   python -m blocky build  examples/squares.bk    (phase 5: write the optimized datapack to build/squares/)
 #   python -m blocky build  examples/squares.bk OUT_FOLDER
 
@@ -26,11 +27,17 @@ COMMANDS = ["tokens", "parse", "check", "ir", "opt", "stats", "run", "build"]
 
 
 def main():
-    ok = len(sys.argv) == 3 or (len(sys.argv) == 4 and sys.argv[1] == "build")
+    # build takes an output folder; run and stats take how many ticks to simulate
+    has_extra = len(sys.argv) == 4 and sys.argv[1] in ("build", "run", "stats")
+    ok = len(sys.argv) == 3 or has_extra
+    if ok and has_extra and sys.argv[1] != "build" and not sys.argv[3].isdigit():
+        ok = False
     if not ok or sys.argv[1] not in COMMANDS:
         for c in COMMANDS:
             print(f"usage: python -m blocky {c} FILE.bk")
         print("       python -m blocky build FILE.bk OUT_FOLDER")
+        print("       python -m blocky run FILE.bk TICKS     (also run 'on tick' TICKS times)")
+        print("       python -m blocky stats FILE.bk TICKS")
         return 1
 
     command = sys.argv[1]
@@ -64,9 +71,11 @@ def main():
         if command == "opt":
             print(show_ir(optimized))
         elif command == "stats":
-            print(show_stats(measure(ir), measure(optimized), rounds))
+            ticks = int(sys.argv[3]) if len(sys.argv) == 4 else 0
+            print(show_stats(measure(ir, ticks=ticks), measure(optimized, ticks=ticks), rounds))
         elif command == "run":
-            print(show_run(Simulator(optimized).run()))
+            ticks = int(sys.argv[3]) if len(sys.argv) == 4 else 0
+            print(show_run(Simulator(optimized).run(ticks)))
         else:
             ns = namespace_for(filename)
             out_dir = sys.argv[3] if len(sys.argv) == 4 else os.path.join("build", ns)

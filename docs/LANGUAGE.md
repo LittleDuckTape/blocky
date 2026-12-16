@@ -309,13 +309,21 @@ O(nesting depth), so the whole phase is O(n) in program size.
 |---|---|---|
 | `say(v, ...)` | one or more int, bool or string | `tellraw @a [...]` (numbers read from the scoreboard live) |
 | `setblock(x, y, z, block)` | int, int, int, block id | `setblock x y z block` (macro if any coordinate is computed) |
+| `fill(x1, y1, z1, x2, y2, z2, block)` | six ints, block id | `fill x1 y1 z1 x2 y2 z2 block` (macro if any corner is computed) |
 | `summon(entity, x, y, z)` | entity id, int, int, int | `summon entity x y z` |
 | `give(item, count)` | item id, int | `give @a item count` |
 
 An id must be written as a string literal matching
 `([a-z0-9_.-]+:)?[a-z0-9_./-]+`, for example `"gold_block"` or
 `"minecraft:oak_planks"`. Uppercase letters and spaces are rejected,
-because Minecraft would reject them.
+because Minecraft would reject them. Block ids may also have block states
+in square brackets, `name[key=value,...]`, for example
+`"oak_leaves[persistent=true]"` (leaves that never decay).
+
+`fill` covers the box between two corners, both included. Minecraft refuses a
+fill of more than 32,768 blocks: when all six corners are plain numbers, the
+checker reports it as an error; when they are computed, the fill does nothing
+at runtime, in Minecraft and in the simulator alike.
 
 ## 6. Intermediate code
 
@@ -333,7 +341,7 @@ constants or variable names.
 | `d = a` | copy |
 | `d = a op b` | `op` is one of `+ - * / % == != < <= > >= and or`; comparisons give 1 or 0 |
 | `call f` | run function `f` (its parameters were copied in just before) |
-| `say ...`, `setblock x y z b`, `summon e x y z`, `give i n` | built-in commands |
+| `say ...`, `setblock x y z b`, `fill x1 y1 z1 x2 y2 z2 b`, `summon e x y z`, `give i n` | built-in commands |
 | `goto L` | continue at block `L` |
 | `branch c ? L1 : L2` | continue at `L1` if `c` is 1, else at `L2` |
 | `return` | go back to the caller |

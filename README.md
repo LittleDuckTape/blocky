@@ -50,8 +50,21 @@ python -m blocky.ll1_check                    # FIRST/FOLLOW table + LL(1) proof
 | `examples/pyramid.bk` | sandstone pyramid, 10 layers | 1330 | 26,092 |
 | `examples/dome.bk` | hollow glass half-sphere, radius 7 | 265 | 31,849 |
 | `examples/checkerboard.bk` | 16x16 black and white floor | 256 | 5,002 |
+| `examples/maze.bk` | 12x12 hedge maze with checkerboard gates | 5,770 | 12,258 |
 
-All three build on the ground of a superflat world (y -60) and sit side by
+`maze.bk` is generated with the sidewinder algorithm and a random number
+generator written in Blocky itself, so changing `seed` gives a new maze. Enter
+at the bottom-right gate and find the exit at the top-left;
+`test_maze_has_a_way_out` checks there is always exactly one way through.
+It uses `fill()`, which places a whole box in one command, and block states
+(`"oak_leaves[persistent=true]"`) so the hedges don't decay.
+
+The maze is built 5 seconds (100 ticks) after the world loads, from `on tick`,
+not straight away in `on load`: when a world opens, the area around the maze
+isn't loaded yet, and a `fill` fails if any part of its box isn't loaded.
+To see it in the simulator, run the ticks too: `python -m blocky run examples/maze.bk 101`.
+
+All four build on the ground of a superflat world (y -60) and sit side by
 side. The first lines of each file say where it builds and give a `/tp`
 command to look at it. `tests/programs/` has smaller programs that the tests
 use to cover the rest of the language (functions, `summon`, `give`, `on tick`).

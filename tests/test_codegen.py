@@ -112,6 +112,15 @@ class TestSameAsSimulator(CodegenTest):
             "var i = 2\nsetblock(i, 60 + i, -i, \"stone\")\n"
             "summon(\"pig\", i, 70, i * 3)\ngive(\"diamond\", i + 1)"))
 
+    def test_fill_with_computed_values(self):
+        self.same_as_simulator(in_load(
+            "var h = 2\nvar i = 0\nwhile i < 3 {\n"
+            "fill(i, 0, 0, i, h + i, 1, \"oak_leaves[persistent=true]\")\n i = i + 1\n}"))
+
+    def test_fill_too_big_at_runtime_does_nothing(self):
+        mc = self.same_as_simulator(in_load('var n = 100\nfill(0, 0, 0, n, n, n, "stone")\nsay("ok")'))
+        self.assertEqual(mc.world, {})
+
     def test_tick(self):
         mc = self.same_as_simulator("var n = 0\non tick {\n n = n + 2\n}", ticks=4)
         self.assertEqual(mc.scores[("$n", "test")], 8)
@@ -148,6 +157,43 @@ class TestFiles(CodegenTest):
     def test_computed_coordinates_use_macro(self):
         ir, pack = self.build(in_load('var x = 5\nsetblock(x, 64, 0, "stone")'))
         self.assertEqual(pack.files["macro/setblock"], ["$setblock $(x) $(y) $(z) $(block)"])
+
+    def test_constant_fill_needs_no_macro(self):
+        ir, pack = self.build(in_load('fill(0, 64, 0, 2, 65, 2, "stone")'))
+        self.assertIn("fill 0 64 0 2 65 2 stone", pack.files["load/entry"])
+        self.assertNotIn("macro/fill", pack.files)
+
+    def test_computed_fill_uses_macro(self):
+        ir, pack = self.build(in_load('var i = 0\nwhile i < 2 {\nfill(i, 64, 0, i, 70, 0, "stone")\ni = i + 1\n}'))
+        self.assertEqual(pack.files["macro/fill"], ["$fill $(x1) $(y1) $(z1) $(x2) $(y2) $(z2) $(block)"])
+
+    def test_maze_waits_for_the_world_to_load(self):
+        # nothing may be built in the first 99 ticks (the chunks might not be loaded yet)
+        mc = self.same_as_simulator(read("maze.bk"), ticks=99)
+        self.assertEqual(mc.world, {})
+
+    def test_maze_has_a_way_out(self):
+        # build examples/maze.bk, run it in the fake Minecraft, then walk the
+        # maze with a breadth-first search from the entrance
+        from collections import deque
+        mc = self.same_as_simulator(read("maze.bk"), ticks=101)   # built on tick 100
+        world, ground, size, oz = mc.world, -60, 25, 30   # maze corner is at x 0, z 30
+        def is_path(x, z):
+            return 0 <= x < size and oz <= z < oz + size and \
+                not world.get((x, ground, z), "").startswith("oak_leaves")
+        start, goal = (23, oz + 24), (1, oz)
+        seen, todo = {start}, deque([start])
+        while todo:
+            x, z = todo.popleft()
+            for nxt in ((x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1)):
+                if is_path(*nxt) and nxt not in seen:
+                    seen.add(nxt)
+                    todo.append(nxt)
+        self.assertIn(goal, seen)
+        cells = {(2 * c + 1, oz + 2 * r + 1) for c in range(12) for r in range(12)}
+        self.assertTrue(cells <= seen)                 # every cell can be reached
+        paths = sum(1 for x in range(size) for z in range(oz, oz + size) if is_path(x, z))
+        self.assertEqual(paths - len(cells) - 2, len(cells) - 1)   # perfect maze: no loops
 
     def test_constants_are_set_up(self):
         ir, pack = self.build(in_load("var a = 5\nsay(a * 10)"))

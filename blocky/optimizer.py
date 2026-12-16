@@ -32,7 +32,7 @@
 # two blocks together so propagation can see more...), so we repeat all passes
 # until nothing changes any more. Each round is O(n) in the size of the IR.
 
-from .ir import (Copy, Compute, CallFn, Say, SetBlock, Summon, Give,
+from .ir import (Copy, Compute, CallFn, Say, SetBlock, Fill, Summon, Give,
                  Goto, Branch, BranchCmp, Ret, Block, Unit, IRProgram)
 from .simulator import compute
 
@@ -63,6 +63,8 @@ def reads(ins):
         ops = [v for kind, v in ins.parts if kind != "text"]
     elif isinstance(ins, SetBlock):
         ops = [ins.x, ins.y, ins.z]
+    elif isinstance(ins, Fill):
+        ops = ins.corners()
     elif isinstance(ins, Summon):
         ops = [ins.x, ins.y, ins.z]
     elif isinstance(ins, Give):
@@ -90,6 +92,8 @@ def replace_reads(ins, fix):
         return Say([(k, v if k == "text" else fix(v)) for k, v in ins.parts])
     if isinstance(ins, SetBlock):
         return SetBlock(fix(ins.x), fix(ins.y), fix(ins.z), ins.block)
+    if isinstance(ins, Fill):
+        return Fill(*[fix(v) for v in ins.corners()], ins.block)
     if isinstance(ins, Summon):
         return Summon(ins.entity, fix(ins.x), fix(ins.y), fix(ins.z))
     if isinstance(ins, Give):

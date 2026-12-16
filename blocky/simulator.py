@@ -13,7 +13,26 @@
 #     divide command fails and leaves d as it is
 #   - a variable that was never set reads as 0
 
-from .ir import Copy, Compute, CallFn, Say, SetBlock, Summon, Give, Goto, Branch, BranchCmp, Ret
+from .ir import Copy, Compute, CallFn, Say, SetBlock, Fill, Summon, Give, Goto, Branch, BranchCmp, Ret
+
+FILL_LIMIT = 32768      # Minecraft refuses a /fill bigger than this
+
+
+def fill_box(world, corners, block):
+    """Fill the box between two corners (both included). Like Minecraft, a
+    fill over FILL_LIMIT blocks does nothing. Returns True if it filled."""
+    x1, y1, z1, x2, y2, z2 = corners
+    xs = range(min(x1, x2), max(x1, x2) + 1)
+    ys = range(min(y1, y2), max(y1, y2) + 1)
+    zs = range(min(z1, z2), max(z1, z2) + 1)
+    if len(xs) * len(ys) * len(zs) > FILL_LIMIT:
+        return False
+    for x in xs:
+        for y in ys:
+            for z in zs:
+                world[(x, y, z)] = block
+    return True
+
 
 MAX_STEPS = 1_000_000   # stop runaway loops (Minecraft would also stop eventually)
 
@@ -90,6 +109,8 @@ class Simulator:
                 elif isinstance(ins, SetBlock):
                     pos = (self.get(ins.x), self.get(ins.y), self.get(ins.z))
                     self.world[pos] = ins.block
+                elif isinstance(ins, Fill):
+                    fill_box(self.world, [self.get(v) for v in ins.corners()], ins.block)
                 elif isinstance(ins, Summon):
                     self.events.append(f"summon {ins.entity} {self.get(ins.x)} "
                                        f"{self.get(ins.y)} {self.get(ins.z)}")

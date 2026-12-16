@@ -104,6 +104,23 @@ class SetBlock:
 
 
 @dataclass
+class Fill:                 # fills the box between two corners
+    x1: object
+    y1: object
+    z1: object
+    x2: object
+    y2: object
+    z2: object
+    block: str
+
+    def corners(self):
+        return [self.x1, self.y1, self.z1, self.x2, self.y2, self.z2]
+
+    def __str__(self):
+        return "fill " + " ".join(show(v) for v in self.corners()) + f" {self.block}"
+
+
+@dataclass
 class Summon:
     entity: str
     x: object
@@ -377,6 +394,11 @@ class IRBuilder:
         if name == "setblock":
             x, y, z = (self.expr(a) for a in node.args[:3])
             self.emit(SetBlock(x, y, z, node.args[3].value))
+            return None
+
+        if name == "fill":
+            corners = [self.expr(a) for a in node.args[:6]]
+            self.emit(Fill(*corners, node.args[6].value))
             return None
 
         if name == "summon":
