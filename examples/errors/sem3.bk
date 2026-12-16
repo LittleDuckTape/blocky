@@ -1,0 +1,6 @@
+fn a(n) {
+    return b(n)
+}
+fn b(n) {
+    return a(n)
+}

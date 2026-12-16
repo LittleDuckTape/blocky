@@ -1,0 +1,8 @@
+on load {
+    if true {
+        say("a")
+    }
+    else {
+        say("b")
+    }
+}

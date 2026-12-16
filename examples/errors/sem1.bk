@@ -1,0 +1,4 @@
+on load {
+    var height = 5
+    say(hieght)
+}

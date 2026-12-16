@@ -1,0 +1,3 @@
+on load {
+    var x = 1 +
+}
