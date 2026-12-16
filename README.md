@@ -1,7 +1,7 @@
 # Blocky
 
 A compiler from a small imperative language to Minecraft Java datapacks.
-Compilation Techniques (COMP6062001) final project.
+Compilation Techniques (COMP6062001) final project, class L5BC.
 
 ```
 // a 16x16 black and white checkerboard floor
@@ -22,7 +22,12 @@ on load {
 }
 ```
 
-The language is defined formally in [docs/LANGUAGE.md](docs/LANGUAGE.md).
+The language is defined formally (token rules, grammar, type rules) in
+[docs/LANGUAGE.md](docs/LANGUAGE.md).
+
+<!-- Add screenshots here once you have them, for example:
+![The maze in Minecraft](docs/images/maze.png)
+-->
 
 ## Requirements
 
@@ -36,18 +41,21 @@ python -m blocky tokens examples/pyramid.bk   # phase 1: print the token stream
 python -m blocky parse examples/pyramid.bk    # phase 2: print the syntax tree
 python -m blocky check examples/pyramid.bk    # phase 3: semantic check
 python -m blocky ir examples/pyramid.bk       # phase 4: print the intermediate code
-python -m blocky opt examples/pyramid.bk      # phase 6: print the optimized intermediate code
+python -m blocky opt examples/pyramid.bk      # phase 5: print the optimized intermediate code
+python -m blocky build examples/pyramid.bk    # phase 6: write the datapack to build/pyramid/
 python -m blocky stats examples/pyramid.bk    # before/after numbers for the optimizer
 python -m blocky run examples/pyramid.bk      # run the optimized code in the simulator
-python -m blocky build examples/pyramid.bk    # phase 5: write the (optimized) datapack to build/pyramid/
 python -m blocky.ll1_check                    # FIRST/FOLLOW table + LL(1) proof
 ```
+
+`run` and `stats` take an optional number of ticks to also run `on tick`
+code, for example `python -m blocky run examples/maze.bk 101`.
 
 ## Examples
 
 | File | Builds | Blocks | Minecraft commands run |
 |---|---|---|---|
-| `examples/pyramid.bk` | sandstone pyramid, 10 layers | 1330 | 26,092 |
+| `examples/pyramid.bk` | sandstone pyramid, 10 layers | 1,330 | 26,092 |
 | `examples/dome.bk` | hollow glass half-sphere, radius 7 | 265 | 31,849 |
 | `examples/checkerboard.bk` | 16x16 black and white floor | 256 | 5,002 |
 | `examples/maze.bk` | 12x12 hedge maze with checkerboard gates | 5,770 | 12,258 |
@@ -62,12 +70,26 @@ It uses `fill()`, which places a whole box in one command, and block states
 The maze is built 5 seconds (100 ticks) after the world loads, from `on tick`,
 not straight away in `on load`: when a world opens, the area around the maze
 isn't loaded yet, and a `fill` fails if any part of its box isn't loaded.
-To see it in the simulator, run the ticks too: `python -m blocky run examples/maze.bk 101`.
 
 All four build on the ground of a superflat world (y -60) and sit side by
 side. The first lines of each file say where it builds and give a `/tp`
 command to look at it. `tests/programs/` has smaller programs that the tests
 use to cover the rest of the language (functions, `summon`, `give`, `on tick`).
+
+## Error messages
+
+`examples/errors/` has broken programs, one mistake each, to show what every
+phase catches. The file name says which phase: `lex*` (lexer), `par*`
+(parser), `sem*` (semantic check).
+
+```
+$ python -m blocky check examples/errors/par1.bk
+examples/errors/par1.bk:3:13: parser error: expected '{', got end of line (put '{' on the same line)
+        if x > 3
+                ^
+```
+
+The compiler stops at the first error it finds.
 
 ## Try it in Minecraft
 
@@ -89,14 +111,38 @@ a run after 65,536 commands (gamerule `maxCommandChainLength`).
 python -m unittest discover tests
 ```
 
-## Pipeline and progress
+The tests run every program two ways and check that both give the same
+world and chat output:
 
-| # | Phase | Module | Status |
-|---|---|---|---|
-| 1 | Lexer (hand-coded DFA, maximal munch, semicolon insertion) | `blocky/lexer.py` | done |
-| 2 | Parser (recursive descent, LL(1)) to AST, plus LL(1) checker | `blocky/parser.py`, `blocky/nodes.py`, `blocky/ll1_check.py` | done |
-| 3 | Semantic analysis (scopes, types, built-ins, no recursion) | `blocky/semantic.py` | done |
-| 4 | Intermediate code (three-address code, basic blocks) + simulator | `blocky/ir.py`, `blocky/simulator.py` | done |
-| 5 | Code generator (scoreboard commands, macros, datapack folder) | `blocky/codegen.py` | done |
-| 6 | Optimizer (9 passes to a fixed point) + before/after stats | `blocky/optimizer.py`, `blocky/stats.py` | done |
-| 7 | Reference interpreter and in-game test harness | `tests/` (simulator and fake Minecraft started) | next |
+- `blocky/simulator.py` runs the intermediate code directly in Python.
+- `tests/fake_minecraft.py` is a separate, small Minecraft that runs the
+  generated `.mcfunction` files.
+
+So a mistake in the code generator shows up as a different result.
+
+## Pipeline
+
+| # | Phase | Module |
+|---|---|---|
+| 1 | Lexer (hand-coded DFA, maximal munch, semicolon insertion) | `blocky/lexer.py` |
+| 2 | Parser (recursive descent, LL(1)) to AST, plus LL(1) checker | `blocky/parser.py`, `blocky/nodes.py`, `blocky/ll1_check.py` |
+| 3 | Semantic analysis (scopes, types, built-ins, no recursion) | `blocky/semantic.py` |
+| 4 | Intermediate code (three-address code, basic blocks) + simulator | `blocky/ir.py`, `blocky/simulator.py` |
+| 5 | Optimizer (9 passes to a fixed point) + before/after stats | `blocky/optimizer.py`, `blocky/stats.py` |
+| 6 | Code generator (scoreboard commands, macros, datapack folder) | `blocky/codegen.py` |
+
+## Limitations
+
+- No recursion: every variable is one global scoreboard slot, and Minecraft
+  has no call stack.
+- Only `int` and `bool` variables; strings only inside `say()`; no arrays.
+- `and` / `or` always evaluate both sides.
+- Very big builds can hit Minecraft's 65,536-commands limit in one run.
+
+## Team
+
+- Irene Angelina (2802501060)
+- Imanuel Sheva G Simanjuntak (2802499592)
+- Farrell Raffelino Sunarman (2802503476)
+- Prigorian Pahsya (2602186011)
+- Heraisya Putri Thalib (2802536442)
